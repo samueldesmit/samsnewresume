@@ -1,7 +1,8 @@
 """Builds the shop on the home page and exports it to models/shop.raw.glb.
 
 Run: /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python models/shop.py
-Then: npx @gltf-transform/cli meshopt --quantize-position 16 models/shop.raw.glb public/media/shop.glb
+Then: npx @gltf-transform/cli meshopt --quantize-position 16 --quantize-texcoord 16 models/shop.raw.glb public/media/shop.glb
+The baked light (models/*.exr) goes to public/media/light/*.avif with models/light.py.
 Street side is -Y, the shop interior runs from y=0 to y=9. Sizes in metres.
 Objects named door, letter_*, bell, item_* and lamp_* stay separate so the site can move them.
 """
@@ -15,15 +16,52 @@ random.seed(11)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
+# name: colour, roughness, metalness
+PALETTE = {
+    'paint': ('#123f3d', .32, 0), 'cream': ('#e9e2d2', .55, 0), 'red': ('#d8351a', .6, 0), 'brick': ('#7a3a2a', .85, 0),
+    'bricklight': ('#b79c84', .85, 0), 'brickdark': ('#4b3330', .85, 0), 'stone': ('#3a4044', .6, 0), 'stonelight': ('#b9b4a8', .7, 0),
+    'pane': ('#0b151b', .08, 0), 'lit': ('#ffb35c', .5, 0), 'blue': ('#1f4668', .45, 0), 'paving': ('#6d7376', .5, 0), 'wet': ('#15191c', .4, 0),
+    'iron': ('#17191b', .45, .6), 'steel': ('#a5abb0', .35, .9), 'rubber': ('#111213', .9, 0), 'leather': ('#6a3b20', .55, 0),
+    'ochre': ('#d9971f', .5, 0), 'terra': ('#b4552f', .75, 0), 'leaf': ('#2f5a2c', .6, 0), 'sage': ('#7f9a83', .6, 0),
+    'wood': ('#a8703f', .5, 0), 'woodlight': ('#c99a66', .5, 0), 'wooddark': ('#4f2d1b', .4, 0), 'plaster': ('#e6d9c4', .9, 0),
+    'wall': ('#2f7069', .7, 0), 'tile': ('#1d2a2c', .22, 0), 'tilelight': ('#d9d0bf', .25, 0), 'marble': ('#ece7dd', .18, 0),
+    'card': ('#c09468', .85, 0), 'enamel': ('#14504b', .25, 0), 'brass': ('#d9a441', .2, 1), 'glow': ('#ffd9a0', .5, 0),
+    'glass': ('#ffffff', .03, 0), 'sign': ('#fff1da', .5, 0),
+}
+def linear(h):
+    return [((c / 12.92) if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for c in (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))]
 MATS = {}
-for name, grey in dict(white=.92, light=.7, mid=.42, dark=.14, spot=.5, glow=1, glass=.8, brick=.42, wet=.3, bricklight=.7, brickdark=.14).items():
+for name, (colour, rough, metal) in PALETTE.items():
     m = bpy.data.materials.new(name)
     m.use_nodes = True
-    m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (grey, grey, grey, 1)
+    n = m.node_tree.nodes['Principled BSDF'].inputs
+    n['Base Color'].default_value = (*linear(colour), 1)
+    n['Roughness'].default_value, n['Metallic'].default_value = rough, metal
     MATS[name] = m
+
+# What each part is made of. A dict picks by the tone used where it is drawn.
+MADE_OF = {
+    'stone': 'plinth_l plinth_r step', 'paint': 'post lintel mullion rail fan board', 'stonelight': 'sill cap uws uwl kerb',
+    'cream': 'mould_b mould_t mould_t2 uwf nwf ndf nbc clock key', 'pane': 'uw', 'blue': 'nd', 'paving': 'walk',
+    'iron': 'awnbar arm bollard lampfoot lamphat cord hand', 'rubber': 'tyre', 'steel': 'hub spoke stem rack crank chain', 'ochre': 'frame',
+    'leather': 'saddle', 'woodlight': 'crate crateb slat', 'terra': 'pot', 'leaf': 'leaf', 'tilelight': 'floor', 'tile': 'tile',
+    'plaster': 'ceil wall_l wall_r', 'wall': 'wall_b back', 'wood': 'joist upright shelf stage bshelf', 'wooddark': 'counter', 'marble': 'top',
+    'card': 'parcel roll', 'red': 'tape', 'enamel': 'shade',
+}
+MADE_OF = {part: m for m, parts in MADE_OF.items() for part in parts.split()}
+MADE_OF |= {
+    'awn': dict(white='cream', spot='red'), 'plint': dict(white='cream', spot='ochre'), 'd': dict(spot='paint', white='cream', dark='iron'),
+    'b': dict(white='brass', dark='iron'), 'reg': dict(mid='wooddark', light='brass', spot='red', dark='iron', glow='sage'),
+}
+WARES = dict(white=['cream', 'cream', 'sage'], light=['card'], mid=['sage', 'blue', 'woodlight'], dark=['blue', 'paint', 'wooddark'], spot=['terra', 'ochre', 'red'])
+wares = random.Random(4)
 
 
 def add(name, mesh, mat, loc=(0, 0, 0), rot=(0, 0, 0), bevel=0, smooth=False, segs=2):
+    if name in ('i', 'bi'):
+        mat = wares.choice(WARES[mat])
+    elif name in MADE_OF:
+        mat = MADE_OF[name] if isinstance(MADE_OF[name], str) else MADE_OF[name].get(mat, mat)
     o = bpy.data.objects.new(name, mesh)
     scene.collection.objects.link(o)
     o.location, o.rotation_euler = loc, rot
@@ -188,9 +226,10 @@ for i in range(n):
     S.append(o)
 S.append(tube('awnbar', [(-span / 2, -1.64, 2.87), (span / 2, -1.64, 2.87)], .025, 'dark'))
 for x in (-4.3, 4.3):
-    S.append(tube('arm', [(x, -1.6, 2.86), (x, -.05, 2.5)], .02, 'dark'))
+    S.append(tube('arm', [(x, -1.6, 2.5), (x, -.05, 2.5)], .02, 'dark'))
 
 # neighbours
+windows = random.Random(5)
 def neighbour(cx, w, h, mat, kind):
     a, b = cx - w / 2, cx + w / 2
     if kind == 'bell':
@@ -213,7 +252,7 @@ def neighbour(cx, w, h, mat, kind):
                 S.append(box('nd', (1.05, .08, 2.5), (x, .08, 1.25), 'dark'))
                 S.append(box('ndf', (1.25, .06, 2.7), (x, .1, 1.35), 'white'))
                 continue
-            S.append(box('nw', (.95, .06, 1.6), (x, .09, z), 'dark', 0))
+            S.append(box('nw', (.95, .06, 1.6), (x, .09, z), 'lit' if windows.random() < .24 else 'pane', 0))
             for d in (-.475, 0, .475):
                 S.append(box('nwf', (.06, .08, 1.66), (x + d, .06, z), 'white', 0))
             for d in (-.8, .25, .8):
@@ -224,7 +263,7 @@ neighbour(-13.2, 5.6, 8.9, 'brickdark', 'flat')
 neighbour(12.8, 5.6, 7.2, 'bricklight', 'bell')
 
 # ── Street ──
-S.append(box('road', (44, 14, .1), (0, -10.4, -.17), 'wet', 0))
+S.append(box('road', (90, 40, .1), (0, -23.4, -.17), 'wet', 0))
 S.append(box('walk', (44, 3.5, .1), (0, -1.65, -.05), 'white', 0))
 S.append(box('kerb', (44, .2, .16), (0, -3.42, -.06), 'mid', .02))
 S.append(box('step', (1.9, .5, .1), (0, -.28, .05), 'mid', .02))
@@ -399,7 +438,7 @@ R = [box('reg', (.62, .52, .2), (-1.1, 7.35, 1.17), 'mid', .02), box('reg', (.6,
      box('reg', (.58, .3, .28), (-1.1, 7.43, 1.4), 'spot', .05), box('reg', (.4, .1, .2), (-1.1, 7.5, 1.64), 'dark', .02), box('reg', (.34, .02, .13), (-1.1, 7.44, 1.64), 'glow', 0)]
 for i in range(5):
     for j in range(3):
-        R.append(lathe('key', [(0, 0), (.03, 0), (.03, .03), (.02, .04), (0, .04)], (-1.3 + i * .1, 7.24 + j * .07, 1.28 + j * .045), 'white', 12, (.5, 0, 0)))
+        R.append(lathe('key', [(0, 0), (.03, 0), (.03, .03), (.02, .04), (0, .04)], (-1.3 + i * .1, 7.24 + j * .07, 1.28 + j * .045), 'white', 12, (.5, 0, 0), flat=True))
 S += R
 # parcels and paper roll
 for loc, size, r in (((1.55, 7.35, 1.2), (.5, .4, .28), .1), ((1.5, 7.38, 1.43), (.36, .32, .18), -.2), ((1.52, 7.36, 1.57), (.24, .22, .1), .3)):
@@ -413,12 +452,10 @@ bell = [lathe('b', [(.132, .044)] + dome, (0, 0, 0), 'white', 72),
         lathe('b', [(0, 0), (.15, 0), (.154, .004), (.156, .012), (.154, .022), (.148, .028), (.02, .03), (.015, .05), (0, .05)], (0, 0, 0), 'dark', 72),
         lathe('b', [(.012, .145), (.012, .165), (.024, .168), (.026, .178), (.018, .186), (0, .188)], (0, 0, 0), 'dark', 24)]
 join('bell', bell); bell[0].location = (0, 7.02, 1.066)
-# back wall: clock, picture frame and shelf
-for dx, dz, w, h in ((0, .53, .94, .07), (0, -.53, .94, .07), (-.435, 0, .07, 1.13), (.435, 0, .07, 1.13)):
-    S.append(box('frame', (w, .06, h), (dx, 9.51, 1.72 + dz), 'dark', .012))
-S.append(lathe('clock', [(0, 0), (.42, 0), (.42, .06), (.38, .07), (.38, .04), (0, .04)], (0, 9.54, 2.86), 'white', 48, (math.pi / 2, 0, 0)))
-S.append(tube('hand', [(0, 9.48, 2.86), (-.14, 9.48, 2.99)], .013, 'dark'))
-S.append(tube('hand', [(0, 9.48, 2.86), (.2, 9.48, 3.06)], .009, 'dark'))
+# back wall: clock and shelf
+S.append(lathe('clock', [(0, 0), (.42, 0), (.42, .06), (.38, .07), (.38, .04), (0, .04)], (0, 9.54, 2.5), 'white', 48, (math.pi / 2, 0, 0)))
+S.append(tube('hand', [(0, 9.48, 2.5), (-.14, 9.48, 2.63)], .013, 'dark'))
+S.append(tube('hand', [(0, 9.48, 2.5), (.2, 9.48, 2.7)], .009, 'dark'))
 for s in (-1, 1):
     S.append(box('bshelf', (2.6, .3, .05), (s * 2.5, 9.4, 2.0), 'white', .01))
     S.append(box('bshelf', (2.6, .3, .05), (s * 2.5, 9.4, 1.35), 'white', .01))
@@ -432,7 +469,22 @@ for i, (x, y) in enumerate(((-1.5, 6.7), (0, 6.7), (1.5, 6.7), (0, 2.2), (0, 4.4
     S.append(lathe('shade', [(.04, .3), (.06, .28), (.09, .22), (.27, .04), (.29, 0), (.27, 0), (.08, .2)], (x, y, 2.32), 'spot', 32))
     S.append(lathe('bulb', [(0, 0), (.05, .02), (.07, .07), (.05, .12), (.03, .16), (0, .16)], (x, y, 2.27), 'glow', 16))
 
-join('static', S)
+glass = [box('pane', (3.3, .012, 2.45), (s * 2.6, .06, 1.85), 'glass', 0) for s in (-1, 1)] + [box('pane', (1.55, .012, .6), (0, .06, 2.95), 'glass', 0)]
+join('glass', glass)
+
+bpy.context.view_layer.update()
+groups = dict(ground=[], road=[], far=[], outside=[], inside=[])
+for o in S:
+    c = sum((o.matrix_world @ Vector(v) for v in o.bound_box), Vector()) / 8
+    kind = o.name.split('.')[0]
+    if kind == 'road': groups['road'].append(o)
+    elif kind in ('walk', 'kerb', 'step'): groups['ground'].append(o)
+    elif abs(c.x) > 4.75 and c.y < .4: groups['far'].append(o)
+    elif c.y < .2: groups['outside'].append(o)
+    else: groups['inside'].append(o)
+for name, objs in groups.items():
+    join(name, objs)
+    groups[name] = objs[0]
 
 # door, hinge on the left
 D = [box('d', (.12, .06, 2.45), (.06, 0, 1.225), 'spot', .01), box('d', (.12, .06, 2.45), (1.42, 0, 1.225), 'spot', .01),
@@ -467,14 +519,75 @@ k = 8.35 / total
 for i, (me, x) in enumerate(meshes):
     for v in me.vertices:
         v.co.x *= k; v.co.y *= k
-    add(f'letter_{i:02d}', me, 'white', ((x - total / 2) * k, -.27, 4.26), (math.pi / 2, 0, 0))
+    add(f'letter_{i:02d}', me, 'sign', ((x - total / 2) * k, -.27, 4.26), (math.pi / 2, 0, 0))
 print('LETTERS', len(meshes), 'scale', round(k, 3), 'ITEMS', count[0])
 
 for o in scene.objects:
     if o.modifiers:
         dg = bpy.context.evaluated_depsgraph_get()
         me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = me
-print('TRIS', sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in scene.objects))
+
+# ── Light: worked out once by Cycles and stored in pictures ──
+def lamp(loc, watt, colour=(1, .62, .3), radius=.07):
+    d = bpy.data.lights.new('l', 'POINT')
+    d.energy, d.color, d.shadow_soft_size = watt, colour, radius
+    o = bpy.data.objects.new('l', d); o.location = loc
+    scene.collection.objects.link(o)
+    return o
+LAMPS = [lamp((x, y, 2.27), 46) for x, y in ((-1.5, 6.7), (0, 6.7), (1.5, 6.7), (0, 2.2), (0, 4.4))]
+LAMPS += [lamp((s * x, .75, 2.95), 26) for s in (-1, 1) for x in (1.7, 3.5)] + [lamp((s * 3, 4, 3.1), 26) for s in (-1, 1)]
+LAMPS += [lamp((x, -.75, 4.35), 10, (1, .74, .45), .3) for x in (-3.4, -1.1, 1.1, 3.4)] + [lamp((5.75, -3, 4.55), 60)]
+for o in scene.objects:
+    if o.type == 'MESH' and any(m.name in ('glow', 'glass') for m in o.data.materials):
+        pass
+for n in ('glow', 'glass'):
+    # lamps shine through their own bulb, and light goes through the windows
+    t = MATS[n].node_tree
+    clear = t.nodes.new('ShaderNodeBsdfTransparent')
+    t.links.new(clear.outputs[0], t.nodes['Material Output'].inputs['Surface'])
+
+scene.render.engine = 'CYCLES'
+prefs = bpy.context.preferences.addons['cycles'].preferences
+prefs.compute_device_type = 'METAL'; prefs.get_devices()
+for d in prefs.devices: d.use = True
+scene.cycles.device = 'GPU'
+scene.cycles.max_bounces, scene.cycles.diffuse_bounces = 5, 4
+scene.cycles.sample_clamp_indirect = 3
+scene.render.bake.use_clear = False
+named = lambda *starts: [o for o in scene.objects if o.type == 'MESH' and o.name.startswith(starts)]
+SETS = {'inside': (named('inside', 'item'), 4096, 220), 'outside': (named('outside', 'door'), 2048, 260), 'ground': (named('ground'), 1024, 400)}
+for name, (objs, size, samples) in SETS.items():
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+        while o.data.uv_layers: o.data.uv_layers.remove(o.data.uv_layers[0])
+        o.data.uv_layers.new(name='light')
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=.0006 if size > 2048 else .0015)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for kind in ('light', 'shade'):
+        # Slow (minutes, all cores): only when asked for with REBAKE=1.
+        if not os.environ.get('REBAKE') and os.path.exists(os.path.join(HERE, f'{name}-{kind}.exr')): continue
+        side = size if kind == 'light' else size // 2
+        img = bpy.data.images.new(f'{name}-{kind}', side, side, float_buffer=True)
+        for m in {m for o in objs for m in o.data.materials}:
+            node = m.node_tree.nodes.get('bake') or m.node_tree.nodes.new('ShaderNodeTexImage')
+            node.name, node.image = 'bake', img
+            m.node_tree.nodes.active = node
+        for l in LAMPS: l.hide_render = kind != 'light'
+        scene.cycles.samples = samples if kind == 'light' else 96
+        if kind == 'light':
+            bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=6)
+        else:
+            bpy.ops.object.bake(type='AO', margin=6)
+        img.filepath_raw, img.file_format = os.path.join(HERE, f'{name}-{kind}.exr'), 'OPEN_EXR'
+        img.save()
+        print('BAKED', name, kind, flush=True)
+for l in LAMPS: bpy.data.objects.remove(l)
+
+print('TRIS', sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in scene.objects if o.type == 'MESH'))
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_texcoords=False, export_yup=True, export_animations=False)
+bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_texcoords=True, export_image_format='NONE', export_yup=True, export_animations=False)
 print('SIZE', os.path.getsize(OUT) // 1024, 'kB')

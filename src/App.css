@@ -12,6 +12,7 @@
   left: 8px;
   padding: 10px 16px;
   background: var(--lamp);
+  color: var(--on-lamp);
   transform: translateY(-200%);
 }
 .skip:focus {
@@ -76,6 +77,7 @@ main {
 .nav a:hover,
 .nav-links a.active {
   background: var(--lamp);
+  color: var(--on-lamp);
 }
 
 /* ── Awning ── */
@@ -91,7 +93,7 @@ main {
   height: calc(100% + 9vw);
   margin-right: -1px;
   border-radius: 0 0 50% 50% / 0 0 4.2vw 4.2vw;
-  background: var(--ink);
+  background: var(--lamp);
   will-change: transform;
 }
 .awning-stripe:nth-child(even) {
@@ -105,7 +107,8 @@ main {
   align-items: flex-end;
   gap: 18px;
   padding: 14px 20px 16px;
-  background: var(--lamp);
+  background: var(--ink);
+  color: #fff;
   font-weight: 600;
   transition: clip-path 0.45s var(--out);
   clip-path: inset(0);
@@ -147,11 +150,13 @@ main {
   display: block;
   padding: 0.16em 0.3em 0.2em;
   background: var(--lamp);
+  color: var(--on-lamp);
   transform: translateY(101%);
   transition: transform 0.45s cubic-bezier(0.7, 0, 0.84, 0);
 }
 .panel:not(.panel-street) .line span {
   background: var(--paper);
+  color: var(--ink);
 }
 .hint,
 .panel-text,
@@ -236,6 +241,7 @@ main {
 }
 .tag a {
   background: var(--lamp);
+  color: var(--on-lamp);
   text-underline-offset: 3px;
 }
 
@@ -252,7 +258,7 @@ main {
   transition: background-color 0.25s, color 0.25s;
 }
 .button:hover {
-  background: #6d1427;
+  background: #33444c;
 }
 
 /* ── Pages: a sheet of paper over the shop ── */
@@ -315,29 +321,16 @@ main {
   font-size: clamp(38px, 7vw, 104px);
 }
 
-/* Photos printed in the shop's inks, in colour when you point at them */
+/* Photos */
 .print {
-  position: relative;
   display: block;
   overflow: hidden;
-  background: var(--paper);
-  isolation: isolate;
 }
 .print img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: grayscale(1) contrast(1.15);
-  mix-blend-mode: multiply;
-  transition: filter 0.5s, transform 1.2s var(--out);
-}
-.print::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
-  mix-blend-mode: lighten;
-  transition: opacity 0.5s;
+  transition: transform 1.2s var(--out);
 }
 
 /* ── Work ── */
@@ -366,21 +359,7 @@ main {
 }
 @media (hover: hover) {
   .product:hover .print img {
-    filter: none;
-    mix-blend-mode: normal;
-    transform: scale(1.04);
-  }
-  .product:hover .print::after {
-    opacity: 0;
-  }
-}
-@media (hover: none) {
-  .product .print img {
-    filter: none;
-    mix-blend-mode: normal;
-  }
-  .product .print::after {
-    display: none;
+    transform: scale(1.05);
   }
 }
 
@@ -412,6 +391,7 @@ main {
 .about-text a:hover,
 .footer-links a:hover {
   background: var(--lamp);
+  color: var(--on-lamp);
 }
 .subtitle {
   margin-top: clamp(56px, 6vw, 100px);
@@ -496,14 +476,14 @@ main {
   transition: color 0.3s;
 }
 .footer-call:hover {
-  color: var(--lamp);
+  color: #ff6a4a;
 }
 .footer-links {
   display: flex;
   gap: 22px;
 }
 .footer-links a:hover {
-  color: var(--ink);
+  color: #fff;
 }
 
 /* ── Contact ── */
@@ -703,6 +683,7 @@ main {
   padding: 12px 32px;
   border-radius: 0;
   background: var(--lamp);
+  color: var(--on-lamp);
   color: var(--ink);
   font-weight: 700;
   font-size: 20px;

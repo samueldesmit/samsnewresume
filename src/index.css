@@ -7,11 +7,12 @@
 }
 
 :root {
-  --ink: #3f0713;
-  --paper: #b9d1f6;
-  --lamp: #ffc935;
-  --soft: #cfe0fa;
-  --muted: #6b2b3d;
+  --ink: #10191d;
+  --paper: #f1f3f1;
+  --lamp: #cf3216;
+  --on-lamp: #fff;
+  --soft: #fff;
+  --muted: #56636a;
   --gutter: clamp(18px, 3.2vw, 52px);
   --display: 'Anybody', 'Arial Black', sans-serif;
   --out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -52,7 +53,7 @@ textarea {
 }
 ::selection {
   background: var(--lamp);
-  color: var(--ink);
+  color: var(--on-lamp);
 }
 :focus-visible {
   outline: 3px solid var(--ink);
