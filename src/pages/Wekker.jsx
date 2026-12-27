@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 const API = 'https://wekker-api.samueldesmit.workers.dev'
 
 export default function Wekker() {
-  const [ww, setWw] = useState(() => sessionStorage.getItem('wekkerww') || '')
+  const [ww, setWw] = useState(() =>
+    typeof sessionStorage === 'undefined' ? '' : sessionStorage.getItem('wekkerww') || '',
+  )
   const [wwInvoer, setWwInvoer] = useState('')
   const [fout, setFout] = useState('')
   const [staat, setStaat] = useState(null)
