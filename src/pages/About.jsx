@@ -1,7 +1,7 @@
 import profilePic from '../assets/sam_profile_picture.png'
 
 const EXPERIENCE = [
-  { company: 'Strix NL', role: 'Senior Shopify developer', desc: 'Complete Shopify projects for Dutch and international brands: theme, data migration, store setup and launch.' },
+  { company: 'Strix NL', role: 'Senior Shopify developer & forward deployed engineer', desc: 'Working directly with Dutch and international brands, from intake and prototype to launch. I build the theme, migrate the data, set up the store and connect it to the systems around it.' },
   { company: 'Endeavour', role: 'Shopify developer', desc: 'Custom themes, checkout extensions and Shopify Functions, from first build to ongoing development.' },
   { company: 'surf&turf', role: 'Shopify developer', desc: 'Custom Shopify themes and tailor-made storefront features, for brands such as Idyl and Gray Label.' },
 ]
