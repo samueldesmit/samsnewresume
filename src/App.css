@@ -277,6 +277,24 @@ main {
   font-stretch: 125%;
   letter-spacing: -0.02em;
 }
+/* Each letter rises inside its own window */
+.title > span {
+  display: inline-block;
+  overflow: hidden;
+  margin: -0.12em 0 -0.24em;
+  padding: 0.12em 0 0.24em;
+}
+.title > span > span {
+  display: inline-block;
+}
+.is-open .title > span > span {
+  animation: rise 1.1s var(--out) calc(0.45s + var(--i) * 0.055s) both;
+}
+@keyframes rise {
+  from {
+    transform: translateY(125%);
+  }
+}
 .lead {
   max-width: 27em;
   margin-top: clamp(26px, 3vw, 46px);

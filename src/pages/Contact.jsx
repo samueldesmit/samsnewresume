@@ -1,3 +1,4 @@
+import Title from '../components/Title'
 import { useState } from 'react'
 import { useShop } from '../shop/context'
 
@@ -38,7 +39,7 @@ export default function Contact() {
 
   return (
     <div className="sheet sheet-contact">
-      <h1 className="title">Contact</h1>
+      <Title>Contact</Title>
       <p className="lead">
         Working on a Shopify project, or just want to talk shop? Send me a message.
       </p>

@@ -1,10 +1,11 @@
+import Title from '../components/Title'
 import Footer from '../components/Footer'
 import { CASES } from '../content'
 
 export default function Work() {
   return (
     <div className="sheet">
-      <h1 className="title">Work</h1>
+      <Title>Work</Title>
       <p className="lead">Shopify stores I built or helped build.</p>
       <ul className="shelf">
         {CASES.map((c) => {

@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import gsap from 'gsap'
-import { createCardMaterial, createPrintMaterial } from './print'
+import { createCardMaterial, createFlat, createPrintMaterial, createTone } from './print'
+import portrait from '../assets/sam.webp'
 import { WALK } from './path'
 
 // Model coordinates are Blender's: x to the right, y into the shop, z up.
@@ -17,8 +18,8 @@ const FIRST_CARD = 2.3
 const CARD_GAP = 0.2
 
 const STREET = [
-  { p: 0, pos: at(1.2, -16, 1.6), look: at(-2.7, 0, 5.3) },
-  { p: 0.15, pos: at(0.5, -7.6, 1.6), look: at(0, 0, 3.35) },
+  { p: 0, pos: at(1.2, -18, 1.75), look: at(-3, 0, 4.7) },
+  { p: 0.15, pos: at(0.4, -8.2, 1.6), look: at(0, 0, 2.75) },
   { p: 0.29, pos: at(0, -2.7, 1.6), look: at(0, 1, 1.75) },
   { p: WALK.firstCard, pos: at(0, 0.8, 1.6), look: at(0, 5, 1.62) },
   { p: WALK.lastCard, pos: at(0, 4.35, 1.6), look: at(0, 8.4, 1.5) },
@@ -40,27 +41,32 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
 
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 120)
 
   // Loading
-  const total = cases.length + 1
+  const total = cases.length + 2
   let loaded = 0
   const step = (value) => {
     onProgress?.(++loaded / total)
     return value
   }
   const textures = new THREE.TextureLoader()
-  const [gltf, ...photos] = await Promise.all([
+  const [gltf, sam, ...photos] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/media/shop.glb').then(step),
+    textures.loadAsync(portrait).then(step),
     ...cases.map((c) => textures.loadAsync(c.img).then(step)),
   ])
 
   // Materials: plain tones, the print pass turns them into ink.
-  const materials = Object.fromEntries(
-    Object.entries(TONES).map(([name, v]) => [name, new THREE.MeshLambertMaterial({ color: new THREE.Color(v, v, v), side: THREE.DoubleSide })]),
-  )
-  materials.glow = new THREE.MeshBasicMaterial({ color: LAMP.clone().multiplyScalar(0.05) })
+  const wet = { tMirror: { value: null }, uSize: { value: [1, 1] }, uTime: { value: 0 } }
+  const materials = Object.fromEntries(Object.entries(TONES).map(([name, value]) => [name, createTone({ value })]))
+  materials.brick = createTone({ value: 0.34, pattern: 'brick' })
+  materials.bricklight = createTone({ value: 0.66, pattern: 'brick' })
+  materials.brickdark = createTone({ value: 0.075, pattern: 'brick' })
+  materials.wet = createTone({ value: 0.34, pattern: 'wet', uniforms: wet })
+  materials.glow = createFlat(LAMP.clone().multiplyScalar(0.05))
   materials.glass = materials.white
 
   const root = gltf.scene
@@ -91,11 +97,11 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   const door = pivot(named(/^door/)[0], (b) => new THREE.Vector3(b.min.x, b.min.y, (b.min.z + b.max.z) / 2))
   const bell = pivot(named(/^bell/)[0], (b) => new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2))
   // The bell is the only shiny thing in the shop.
-  const shiny = new THREE.MeshPhongMaterial({ color: 0x8a8a8a, specular: 0xffffff, shininess: 60 })
+  const shiny = createTone({ value: 0.25, shine: 70 })
   bell.traverse((o) => o.isMesh && o.material === materials.white && (o.material = shiny))
   const letters = named(/^letter/).map((o) => {
     const group = pivot(o, centre)
-    const material = new THREE.MeshLambertMaterial({ color: 0xf2f2f2, emissive: LAMP, emissiveIntensity: 0 })
+    const material = createTone({ value: 0.9, emissive: LAMP, emissiveIntensity: 0 })
     group.traverse((m) => m.isMesh && (m.material = material))
     group.userData.material = material
     group.userData.push = 0
@@ -132,24 +138,31 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   // Sky, moon and ground
   const sky = new THREE.Mesh(
     new THREE.PlaneGeometry(160, 60),
-    new THREE.ShaderMaterial({
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying vec2 vUv; void main() { float t = mix(0.34, 0.035, smoothstep(0.02, 0.36, vUv.y)); gl_FragColor = vec4(vec3(t), 1.0); }',
-    }),
+    createFlat(new THREE.Color(), 'vec3 c = vec3(mix(0.3, 0.03, smoothstep(0.02, 0.34, vUv.y)));'),
   )
   sky.position.set(0, 29, -16)
-  const moon = new THREE.Mesh(new THREE.CircleGeometry(1.5, 64), new THREE.MeshBasicMaterial({ color: 0xffffff }))
-  moon.position.set(-9.6, 17.2, -15)
+  // The same night on the other side of the street, seen from inside.
+  const night = sky.clone()
+  night.position.set(0, 29, 34)
+  const moon = new THREE.Mesh(new THREE.CircleGeometry(1.5, 64), createFlat(new THREE.Color(1, 1, 1)))
+  moon.position.set(-10.6, 16.4, -15)
   moon.lookAt(STREET[0].pos)
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 60), materials.light)
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 60), materials.wet)
   ground.rotation.x = -Math.PI / 2
-  ground.position.set(0, -0.24, 18)
+  ground.position.set(0, -0.121, 33.4)
   ground.receiveShadow = true
-  scene.add(sky, moon, ground)
+  // Sam, on the wall behind the counter.
+  sam.colorSpace = THREE.SRGBColorSpace
+  const picture = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 1.02), createTone({ value: 0.5, map: sam }))
+  const crop = (0.82 / 1.02) * (sam.image.height / sam.image.width)
+  sam.repeat.set(crop, 1)
+  sam.offset.set((1 - crop) / 2, 0)
+  picture.position.copy(at(0, 9.52, 1.72))
+  scene.add(sky, night, moon, ground, picture)
 
   // Light: a cool street, and lamps inside that can be switched on.
-  scene.add(new THREE.AmbientLight(0xffffff, 0.42))
-  const moonlight = new THREE.DirectionalLight(0xffffff, 1.5)
+  scene.add(new THREE.AmbientLight(0xffffff, 0.62))
+  const moonlight = new THREE.DirectionalLight(0xffffff, 2)
   moonlight.position.set(9, 15, 13)
   moonlight.target.position.set(0, 3, 0)
   moonlight.castShadow = true
@@ -158,50 +171,72 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   moonlight.shadow.bias = -0.0008
   moonlight.shadow.normalBias = 0.02
   scene.add(moonlight, moonlight.target)
-  const lamps = [at(0, 2.2, 2.5), at(0, 4.6, 2.5), at(0, 6.4, 2.5)].map((p) => {
+  const lamps = [at(0, 2.2, 2.24), at(0, 4.4, 2.24), at(0, 6.7, 2.24)].map((p) => {
     const light = new THREE.PointLight(LAMP, 0, 9, 1.2)
+    light.position.copy(p)
+    // The lamps hang still, so their shadows are drawn once.
+    light.castShadow = true
+    light.shadow.mapSize.set(1024, 1024)
+    light.shadow.camera.near = 0.12
+    light.shadow.bias = -0.004
+    light.shadow.radius = 2
+    light.shadow.autoUpdate = false
+    light.shadow.needsUpdate = true
+    scene.add(light)
+    return light
+  })
+  // Light that bounces off the counter and the floor, without shadows.
+  const bounce = [at(0, 1.4, 1.1), at(0, 4.2, 1.1), at(0, 8.5, 1.9)].map((p) => {
+    const light = new THREE.PointLight(LAMP, 0, 8, 0.9)
     light.position.copy(p)
     scene.add(light)
     return light
   })
   const power = { lamps: 0 }
   const setPower = () => {
-    lamps.forEach((l) => (l.intensity = power.lamps * 2.6))
-    materials.glow.color.copy(LAMP).multiplyScalar(0.05 + power.lamps * 0.95)
+    lamps.forEach((l) => (l.intensity = power.lamps * 3.2))
+    bounce.forEach((l) => (l.intensity = power.lamps * 1.15))
+    materials.glow.uniforms.uColor.value.copy(LAMP).multiplyScalar(0.05 + power.lamps * 0.95)
   }
 
   // Printing
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
+  const target = new THREE.WebGLRenderTarget(1, 1, { count: 2, type: THREE.HalfFloatType, samples: 4 })
   const print = createPrintMaterial()
-  print.uniforms.tScene.value = target.texture
+  print.uniforms.tScene.value = target.textures[0]
+  print.uniforms.tInfo.value = target.textures[1]
+  // The mirror image in the wet street, seen from below the ground.
+  const puddles = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType })
+  const below = new THREE.PerspectiveCamera()
+  const waterline = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.1)]
+  wet.tMirror.value = puddles.texture
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), print)
   sheet.frustumCulled = false
   const sheetScene = new THREE.Scene().add(sheet)
   const sheetCamera = new THREE.Camera()
 
-  const state = { view: '/', scroll: 0, speed: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0 }
+  const state = { view: '/', scroll: 0, speed: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0 }
   const pos = new THREE.Vector3()
   const look = new THREE.Vector3()
 
   function resize() {
     const w = window.innerWidth
     const h = canvas.clientHeight || window.innerHeight
-    const dpr = Math.min(window.devicePixelRatio || 1, w * h > 2.4e6 ? 1.25 : 1.75)
+    const dpr = Math.min(window.devicePixelRatio || 1, w * h > 2.4e6 ? 1.25 : 1.75) * state.quality
     renderer.setPixelRatio(dpr)
     renderer.setSize(w, h, false)
     target.setSize(Math.round(w * dpr), Math.round(h * dpr))
+    puddles.setSize(Math.round(w * dpr * 0.5), Math.round(h * dpr * 0.5))
+    wet.uSize.value = print.uniforms.uSize.value = [w * dpr, h * dpr]
+    print.uniforms.uDpr.value = dpr
     print.uniforms.uTexel.value = [1 / (w * dpr), 1 / (h * dpr)]
     print.uniforms.uLine.value = (w < 700 ? 4.2 : 5) * dpr
     camera.aspect = w / h
     state.portrait = range(camera.aspect, 1.25, 0.5)
     camera.fov = 42 + state.portrait * 16
     camera.updateProjectionMatrix()
-    const spread = 0.5 - state.portrait * 0.28
-    for (const c of cards) {
-      c.group.position.copy(at(c.side * spread, c.y, 1.62 + (c.side > 0 ? 0.05 : -0.04)))
-      c.group.scale.setScalar(0.47 - state.portrait * 0.12)
-      c.group.rotation.y = -c.side * 0.16
-    }
+    print.uniforms.uFocal.value = 0.5 / Math.tan((camera.fov * Math.PI) / 360)
+    state.spread = 0.36 - state.portrait * 0.2
+    for (const c of cards) c.group.scale.setScalar(0.42 - state.portrait * 0.09)
   }
 
   function place() {
@@ -236,6 +271,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       look.x += far * state.portrait * 2.7
       look.y -= far * state.portrait * 0.6
     }
+    if (!view) pos.x += Math.sin(range(state.scroll, WALK.firstCard, WALK.lastCard) * Math.PI * 8) * 0.05
     // The camera leans a little with the mouse, less when something is close.
     const lean = clamp(pos.distanceTo(look) / 9, 0.05, 1)
     camera.position.set(pos.x + state.px * 0.7 * lean, pos.y + state.py * 0.3 * lean, pos.z)
@@ -290,6 +326,12 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     cards.forEach((c, i) => {
       const ahead = camera.position.z - c.group.position.z
       c.group.visible = showCards && ahead > 0.12
+      if (!c.group.visible) return
+      // Each photo hangs near the middle, turns to you and swings out of the way.
+      const aside = ease(range(ahead, 0.92, 0.3))
+      const facing = ease(range(ahead, 1.9, 1.05))
+      c.group.position.copy(at(c.side * (state.spread + aside * 0.52 + (1 - facing) * 0.16), c.y, 1.62 + (c.side > 0 ? 0.03 : -0.02)))
+      c.group.rotation.y = -c.side * (0.1 + (1 - facing) * 0.3 + aside * 0.7)
       c.group.rotation.x = clamp(state.speed * 0.5, -0.5, 0.5) * (0.7 + (i % 3) * 0.2)
       c.mesh.material.uniforms.uBend.value = clamp(state.speed * 0.25, -0.18, 0.18)
       const d = Math.abs(ahead - 1.05)
@@ -303,6 +345,22 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   }
 
   function render() {
+    const outside = camera.position.z > 0.4
+    if (outside) {
+      const y = 2 * -0.12
+      below.copy(camera, false)
+      below.position.y = y - camera.position.y
+      below.up.set(0, 1, 0)
+      below.lookAt(look.x, y - look.y, look.z)
+      renderer.clippingPlanes = waterline
+      materials.wet.visible = false
+      renderer.setRenderTarget(puddles)
+      renderer.render(scene, below)
+      renderer.clippingPlanes = []
+      materials.wet.visible = true
+    }
+    print.uniforms.uRain.value = range(camera.position.z, 0.3, 3)
+    print.uniforms.uTime.value = wet.uTime.value = state.time
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
     renderer.setRenderTarget(null)
@@ -315,7 +373,16 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   const frame = () => {
     if (!running) return
     const now = performance.now()
-    update(Math.min(0.05, (now - last) / 1000))
+    const dt = (now - last) / 1000
+    // A slow device gets fewer pixels instead of fewer frames.
+    state.slow = dt > 0.024 && dt < 0.2 ? state.slow + 1 : Math.max(0, state.slow - 0.5)
+    if (state.slow > 30 && state.quality > 0.5) {
+      state.slow = 0
+      state.quality -= 0.17
+      resize()
+    }
+    if (!calm) state.time += Math.min(0.05, dt)
+    update(Math.min(0.05, dt))
     last = now
     render()
   }
@@ -380,6 +447,8 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       })
       photos.forEach((t) => t.dispose())
       target.dispose()
+      puddles.dispose()
+      sam.dispose()
       print.dispose()
       renderer.dispose()
     },

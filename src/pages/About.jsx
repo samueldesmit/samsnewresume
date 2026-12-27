@@ -1,3 +1,4 @@
+import Title from '../components/Title'
 import { useEffect, useRef, useState } from 'react'
 import Footer from '../components/Footer'
 import sam from '../assets/sam.webp'
@@ -44,7 +45,7 @@ function Receipt() {
 export default function About() {
   return (
     <div className="sheet">
-      <h1 className="title">About</h1>
+      <Title>About</Title>
       <div className="about">
         <div className="about-story">
           <p className="lead">

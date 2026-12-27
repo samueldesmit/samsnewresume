@@ -16,7 +16,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
 MATS = {}
-for name, grey in dict(white=.92, light=.7, mid=.42, dark=.14, spot=.5, glow=1, glass=.8).items():
+for name, grey in dict(white=.92, light=.7, mid=.42, dark=.14, spot=.5, glow=1, glass=.8, brick=.42, wet=.3, bricklight=.7, brickdark=.14).items():
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (grey, grey, grey, 1)
@@ -122,7 +122,7 @@ S = []
 S.append(box('plinth_l', (3.2, .34, .55), (-2.98, .1, .275), 'dark'))
 S.append(box('plinth_r', (3.2, .34, .55), (2.98, .1, .275), 'dark'))
 for x in (-4.42, 4.42):
-    S.append(box('pier', (.36, .3, 3.4), (x, .1, 1.7), 'mid'))
+    S.append(box('pier', (.36, .3, 3.4), (x, .1, 1.7), 'brick'))
 for x in (-.86, .86):
     S.append(box('post', (.16, .3, 3.4), (x, .08, 1.7), 'dark'))
 S.append(box('lintel', (9.2, .34, .5), (0, .1, 3.32), 'dark'))
@@ -145,7 +145,7 @@ left = [(-W, 7.5)]
 for i in range(5):
     x -= .68; left += [(-x, z)]; z += .72; left += [(-x, z)]
 outline = [(-W, 5.1)] + left + [(-a, b) for a, b in reversed(left)] + [(W, 5.1)]
-S.append(poly('gable', outline, .3, -.04, 'mid', .015))
+S.append(poly('gable', outline, .3, -.04, 'brick', .015))
 x, z = W, 7.5
 for i in range(5):
     w = .68
@@ -218,13 +218,13 @@ def neighbour(cx, w, h, mat, kind):
                 S.append(box('nwf', (.06, .08, 1.66), (x + d, .06, z), 'white', 0))
             for d in (-.8, .25, .8):
                 S.append(box('nwf', (1.01, .08, .06), (x, .06, z + d), 'white', 0))
-neighbour(-7.5, 5.6, 7.6, 'light', 'bell')
-neighbour(7.3, 5.2, 8.6, 'dark', 'flat')
-neighbour(-13.2, 5.6, 8.9, 'dark', 'flat')
-neighbour(12.8, 5.6, 7.2, 'light', 'bell')
+neighbour(-7.5, 5.6, 7.6, 'bricklight', 'bell')
+neighbour(7.3, 5.2, 8.6, 'brickdark', 'flat')
+neighbour(-13.2, 5.6, 8.9, 'brickdark', 'flat')
+neighbour(12.8, 5.6, 7.2, 'bricklight', 'bell')
 
 # ── Street ──
-S.append(box('road', (44, 14, .1), (0, -10.4, -.17), 'light', 0))
+S.append(box('road', (44, 14, .1), (0, -10.4, -.17), 'wet', 0))
 S.append(box('walk', (44, 3.5, .1), (0, -1.65, -.05), 'white', 0))
 S.append(box('kerb', (44, .2, .16), (0, -3.42, -.06), 'mid', .02))
 S.append(box('step', (1.9, .5, .1), (0, -.28, .05), 'mid', .02))
@@ -413,10 +413,12 @@ bell = [lathe('b', [(.132, .044)] + dome, (0, 0, 0), 'white', 72),
         lathe('b', [(0, 0), (.15, 0), (.154, .004), (.156, .012), (.154, .022), (.148, .028), (.02, .03), (.015, .05), (0, .05)], (0, 0, 0), 'dark', 72),
         lathe('b', [(.012, .145), (.012, .165), (.024, .168), (.026, .178), (.018, .186), (0, .188)], (0, 0, 0), 'dark', 24)]
 join('bell', bell); bell[0].location = (0, 7.02, 1.066)
-# back wall: clock and shelf
-S.append(lathe('clock', [(0, 0), (.42, 0), (.42, .06), (.38, .07), (.38, .04), (0, .04)], (0, 9.54, 2.55), 'white', 48, (math.pi / 2, 0, 0)))
-S.append(tube('hand', [(0, 9.48, 2.55), (-.14, 9.48, 2.68)], .013, 'dark'))
-S.append(tube('hand', [(0, 9.48, 2.55), (.2, 9.48, 2.75)], .009, 'dark'))
+# back wall: clock, picture frame and shelf
+for dx, dz, w, h in ((0, .53, .94, .07), (0, -.53, .94, .07), (-.435, 0, .07, 1.13), (.435, 0, .07, 1.13)):
+    S.append(box('frame', (w, .06, h), (dx, 9.51, 1.72 + dz), 'dark', .012))
+S.append(lathe('clock', [(0, 0), (.42, 0), (.42, .06), (.38, .07), (.38, .04), (0, .04)], (0, 9.54, 2.86), 'white', 48, (math.pi / 2, 0, 0)))
+S.append(tube('hand', [(0, 9.48, 2.86), (-.14, 9.48, 2.99)], .013, 'dark'))
+S.append(tube('hand', [(0, 9.48, 2.86), (.2, 9.48, 3.06)], .009, 'dark'))
 for s in (-1, 1):
     S.append(box('bshelf', (2.6, .3, .05), (s * 2.5, 9.4, 2.0), 'white', .01))
     S.append(box('bshelf', (2.6, .3, .05), (s * 2.5, 9.4, 1.35), 'white', .01))

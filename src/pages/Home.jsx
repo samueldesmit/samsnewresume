@@ -53,7 +53,7 @@ export default function Home() {
       <div className={panel('street')}>
         <p className="line"><span>I build Shopify stores.</span></p>
         <p className="line"><span>This one is mine.</span></p>
-        <p className="hint">Scroll to come in</p>
+        <p className="hint">It’s wet out. Scroll to come in</p>
       </div>
 
       <div className={`tag${step === 'walk' && active >= 0 ? ' is-shown' : ''}`}>
