@@ -7,12 +7,12 @@
 }
 
 :root {
-  --ink: #10191d;
-  --paper: #f1f3f1;
+  --ink: #1c1d48;
+  --paper: #fffaf1;
   --lamp: #cf3216;
   --on-lamp: #fff;
   --soft: #fff;
-  --muted: #56636a;
+  --muted: #5d5e84;
   --gutter: clamp(18px, 3.2vw, 52px);
   --display: 'Anybody', 'Arial Black', sans-serif;
   --out: cubic-bezier(0.16, 1, 0.3, 1);

@@ -1,4 +1,14 @@
-import { Color, DoubleSide, MeshBasicMaterial, ShaderMaterial } from 'three'
+import { Color, DoubleSide, MeshBasicMaterial, MeshLambertMaterial, ShaderMaterial } from 'three'
+
+// Flat paint colours, by the material names in the model.
+const PAINTS = {
+  paint: '#16877f', cream: '#fff1d6', red: '#f23d2b', brick: '#cf6248', bricklight: '#ecd2ab', brickdark: '#97596a',
+  stone: '#d5cbd8', stonelight: '#fbf3e8', pane: '#6fa3e6', blue: '#3a6fd6', paving: '#cdbfca', wet: '#5a639c',
+  iron: '#3b3f66', steel: '#b4c2dc', rubber: '#34335a', leather: '#a9583a', ochre: '#f6b63c', terra: '#e8744c',
+  leaf: '#4bb25c', sage: '#8fd0a5', wood: '#cf874c', woodlight: '#efb56c', wooddark: '#84503f', plaster: '#ffe9c6',
+  wall: '#46b3a3', tile: '#3d4a86', tilelight: '#fff0d4', marble: '#fff3e0', card: '#ecbd82', enamel: '#fbfdff',
+  brass: '#f7bd35', sign: '#ffffff',
+}
 
 const NOISE = /* glsl */ `
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -10,164 +20,184 @@ const NOISE = /* glsl */ `
   float clouds(vec2 p) { return noise(p) * 0.5 + noise(p * 2.1 + 7.0) * 0.3 + noise(p * 4.3 + 3.0) * 0.2; }
 `
 
-// Surfaces, worked out from the position in the world. Each sets the colour
-// (diffuseColor), how rough it is (wear) and a height for the relief (relief).
-const SURFACES = {
+// The painted sky, by direction. Mirrored sideways, so it has no seam.
+const SKY = /* glsl */ `
+  uniform sampler2D tSky;
+  vec3 skyAt(vec3 d) {
+    float side = atan(d.x, -d.z) / 1.62 + 0.49 + uTime * 0.0006;
+    float up = asin(clamp(d.y, -1.0, 1.0)) / 1.02 + 0.2;
+    return textureLod(tSky, vec2(side, clamp(up, 0.01, 0.99)), 0.0).rgb;
+  }
+`
+
+// What the brush adds to a surface: a few bricks, a few strokes of grain.
+const BRUSH = {
   brick: /* glsl */ `
-    vec2 b = vWorld.xy / vec2(0.44, 0.13);
+    vec2 b = p.xy / vec2(0.44, 0.13);
     b.x += 0.5 * mod(floor(b.y), 2.0);
     float h = hash(floor(b));
     vec2 f = abs(fract(b) - 0.5);
-    float joint = max(smoothstep(0.46, 0.485, f.x), smoothstep(0.4, 0.45, f.y));
-    float grit = noise(vWorld.xy * 38.0);
-    diffuseColor.rgb *= 0.62 + 0.6 * h + 0.22 * grit;
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.21, 0.19), joint * 0.7);
-    diffuseColor.rgb *= 0.7 + 0.5 * clouds(vWorld.xy * 0.7);
-    relief = (1.0 - joint) * 0.012 + grit * 0.003;
-    wear = 0.78 + joint * 0.15 - 0.3 * clouds(vWorld.xy * 1.3);
+    float joint = max(smoothstep(0.465, 0.485, f.x), smoothstep(0.42, 0.46, f.y));
+    float drawn = smoothstep(0.42, 0.56, clouds(p.xy * 0.75 + 3.0));
+    paint = mix(paint, paint * vec3(1.16, 1.1, 1.02), step(0.8, h) * drawn);
+    paint = mix(paint, paint * vec3(0.84, 0.78, 0.92), step(h, 0.22) * drawn);
+    paint = mix(paint, paint * vec3(0.8, 0.72, 0.86), joint * (0.3 + 0.7 * drawn));
   `,
   wood: /* glsl */ `
-    vec3 q = vWorld;
-    float along = abs(vNormal.y) > 0.5 ? q.x : q.y;
-    float grain = noise(vec2((q.x + q.z) * 34.0 + noise(q.xy * 3.0) * 3.0, q.y * 2.2 + along * 0.4));
-    float fine = noise(vec2((q.x + q.z) * 140.0, q.y * 7.0));
-    diffuseColor.rgb *= 0.72 + 0.4 * grain + 0.18 * fine;
-    wear = 0.42 + 0.25 * grain;
-    relief = fine * 0.0006;
-  `,
-  paint: /* glsl */ `
-    float drip = noise(vec2(vWorld.x * 9.0, vWorld.y * 1.2));
-    diffuseColor.rgb *= 0.9 + 0.18 * drip;
-    wear = 0.2 + 0.22 * drip;
-    relief = noise(vWorld.xy * 26.0) * 0.0008;
-  `,
-  plaster: /* glsl */ `
-    diffuseColor.rgb *= 0.9 + 0.16 * clouds(vWorld.xy * 1.4 + vWorld.z);
-    relief = clouds((vWorld.xy + vWorld.z) * 9.0) * 0.004;
-    wear = 0.9;
-  `,
-  tile: /* glsl */ `
-    float smear = clouds(vWorld.xz * 2.2);
-    diffuseColor.rgb *= 0.86 + 0.2 * clouds(vWorld.xz * 5.0);
-    wear = 0.12 + 0.3 * smear;
+    float run = p.x + p.z;
+    float g = noise(vec2(run * 30.0 + noise(p.xy * 2.6) * 3.4, p.y * 1.6));
+    paint = mix(paint, paint * vec3(0.84, 0.76, 0.78), smoothstep(0.6, 0.66, g));
+    paint = mix(paint, paint * vec3(1.08, 1.06, 0.98), smoothstep(0.3, 0.24, g));
   `,
   paving: /* glsl */ `
-    vec2 b = vWorld.xz / vec2(0.6, 0.6);
+    vec2 b = p.xz / 0.6;
     b.x += 0.5 * mod(floor(b.y), 2.0);
-    float h = hash(floor(b));
     vec2 f = abs(fract(b) - 0.5);
-    float joint = max(smoothstep(0.475, 0.49, f.x), smoothstep(0.475, 0.49, f.y));
-    float wetness = smoothstep(0.35, 0.65, clouds(vWorld.xz * 1.1));
-    diffuseColor.rgb *= (0.7 + 0.35 * h + 0.15 * noise(vWorld.xz * 40.0)) * mix(1.0, 0.5, wetness) * (1.0 - joint * 0.6);
-    wear = mix(0.62, 0.16, wetness);
-    relief = (1.0 - joint) * 0.006 + noise(vWorld.xz * 60.0) * 0.001 * (1.0 - wetness);
-    shine = wetness * 0.55 * (1.0 - joint);
+    float joint = max(smoothstep(0.475, 0.488, f.x), smoothstep(0.475, 0.488, f.y));
+    paint *= 0.92 + 0.14 * step(0.5, hash(floor(b)));
+    paint = mix(paint, paint * vec3(0.7, 0.66, 0.84), joint);
+    shine = smoothstep(0.56, 0.6, clouds(p.xz * 1.1)) * 0.6;
   `,
   wet: /* glsl */ `
-    float puddle = smoothstep(0.42, 0.62, clouds(vWorld.xz * vec2(0.45, 0.8) + 4.0));
-    float grit = noise(vWorld.xz * 70.0) * 0.6 + noise(vWorld.xz * 24.0) * 0.4;
-    diffuseColor.rgb *= mix(0.6 + 0.8 * grit, 0.35, puddle);
-    wear = mix(0.5, 0.08, puddle);
-    relief = grit * 0.004 * (1.0 - puddle);
-    shine = mix(0.42, 0.95, puddle);
+    float pool = clouds(p.xz * vec2(0.4, 0.75) + 4.0);
+    paint *= 0.94 + 0.1 * step(0.5, noise(p.xz * vec2(3.0, 9.0)));
+    shine = mix(0.46, 0.96, smoothstep(0.42, 0.47, pool));
+    float rim = smoothstep(0.012, 0.0, abs(pool - 0.445));
   `,
 }
-SURFACES.far = SURFACES.brick
+const BRUSH_OF = { brick: 'brick', bricklight: 'brick', brickdark: 'brick', wood: 'wood', woodlight: 'wood', wooddark: 'wood', paving: 'paving', wet: 'wet' }
 
-// Rings where drops land, as a small tilt of the water.
-const RINGS = /* glsl */ `
-  vec2 rings(vec2 p) {
-    vec2 tilt = vec2(0.0);
+// Rings where drops land: a thin white line and a small tilt of the mirror.
+const WATER = /* glsl */ `
+  uniform sampler2D tMirror;
+  uniform vec2 uSize;
+  vec3 rings(vec2 p) {
+    vec3 sum = vec3(0.0);
     for (int k = 0; k < 2; k++) {
-      vec2 q = p * (2.4 + float(k) * 1.3) + float(k) * 17.0;
+      vec2 q = p * (1.7 + float(k) * 1.1) + float(k) * 17.0;
       vec2 cell = floor(q);
       float r = hash(cell);
-      float t = fract(uTime * (0.55 + 0.3 * r) + r * 9.0);
-      vec2 o = fract(q) - 0.5 - (vec2(hash(cell + 3.0), hash(cell + 8.0)) - 0.5) * 0.5;
+      float t = fract(uTime * (0.5 + 0.3 * r) + r * 9.0);
+      vec2 o = fract(q) - 0.5 - (vec2(hash(cell + 3.0), hash(cell + 8.0)) - 0.5) * 0.4;
       float d = length(o);
-      float wave = sin((d - t * 0.42) * 62.0) * smoothstep(0.07, 0.0, abs(d - t * 0.42)) * (1.0 - t);
-      tilt += normalize(o + 1e-4) * wave;
+      float line = smoothstep(0.028, 0.012, abs(d - t * 0.34)) * (1.0 - t) * step(0.35, r);
+      sum += vec3(normalize(o + 1e-4) * line, line);
     }
-    return tilt;
+    return sum;
   }
 `
-
-const REFLECT = /* glsl */ `
-  vec2 s = gl_FragCoord.xy / uSize;
-  float away = clamp(vViewPosition.z / 16.0, 0.2, 1.0);
-  vec2 sway = rings(vWorld.xz) * 0.02 / away * step(0.02, shine) + (noise(vWorld.xz * vec2(9.0, 3.0) + uTime * 0.5) - 0.5) * 0.012 * vec2(1.0, 2.0);
-  vec2 m = vec2(s.x, 1.0 - s.y) + sway;
-  // Rough asphalt smears the lights out towards you.
-  vec3 mirror = vec3(0.0);
-  float blur = mix(0.05, 0.006, smoothstep(0.4, 0.95, shine));
-  float jitter = hash(gl_FragCoord.xy + fract(uTime)) - 0.5;
-  for (int k = 0; k < 6; k++) {
-    float o = (float(k) - 2.5 + jitter) / 3.0;
-    mirror += min(texture2D(tMirror, m + vec2(o * blur * 0.16, o * blur)).rgb, vec3(6.0));
-  }
-  mirror /= 6.0;
-  float look = 0.25 + 0.75 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.0);
-  outgoingLight += mirror * shine * look * 1.25;
+const MIRROR = /* glsl */ `
+  float away = clamp(vViewPosition.z / 12.0, 0.25, 1.0);
+  vec3 ring = rings(p.xz) * step(0.05, shine);
+  float wave = sin(p.z * 9.0 + sin(p.x * 1.6 + uTime * 0.8) * 1.6 + uTime * 1.2) * 0.5 + (noise(p.xz * vec2(2.0, 11.0) + uTime * 0.4) - 0.5) * 1.6;
+  vec2 m = gl_FragCoord.xy / uSize;
+  m = vec2(m.x, 1.0 - m.y) + vec2(wave * 0.004, wave * 0.003) + ring.xy * 0.02 / away;
+  vec3 seen = texture2D(tMirror, m).rgb;
+  c = mix(c, seen * vec3(0.86, 0.88, 1.0), shine);
+  c += ring.z * 0.4 * smoothstep(0.1, 0.6, shine);
 `
 
-export const SURFACE_OF = {
-  brick: 'brick', bricklight: 'brick', brickdark: 'brick', wood: 'wood', woodlight: 'wood', wooddark: 'wood',
-  paint: 'paint', blue: 'paint', red: 'paint', plaster: 'plaster', wall: 'plaster', tile: 'tile', tilelight: 'tile', paving: 'paving', wet: 'wet',
-}
+let count = 0
 
-// Adds a surface, and for the street the mirror image, to a standard material.
-export function dress(material, surface, water) {
-  if (!surface) return material
-  const mirrors = surface === 'wet' || surface === 'paving'
-  material.customProgramCacheKey = () => `shop-${surface}`
+// One cel painted material: a lit tone, a shadow tone, and the lamps in steps.
+// The alpha channel carries a code for depth, direction and material; the last
+// pass draws ink where that code jumps.
+export function createToon(name, shared, bake, own = {}) {
+  const brush = BRUSH_OF[name]
+  const water = brush === 'wet' || brush === 'paving'
+  const metal = name === 'brass' || name === 'steel'
+  const pane = name === 'pane'
+  const material = new MeshLambertMaterial({ color: PAINTS[name] ?? '#ffffff', side: DoubleSide, lightMap: bake?.map ?? null, aoMap: bake?.shade ?? null })
+  const uniforms = { uId: { value: (++count * 0.381966) % 1 }, uGain: { value: bake?.gain ?? 0 }, uSelf: { value: 0 }, uIndoor: { value: bake?.indoor ? 1 : 0 }, ...own }
+  material.userData.uniforms = uniforms
+  material.customProgramCacheKey = () => `cel-${brush}-${metal}-${pane}`
   material.onBeforeCompile = (shader) => {
-    if (mirrors) Object.assign(shader.uniforms, water)
+    Object.assign(shader.uniforms, uniforms, shared)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', 'varying vec3 vWorld;\n#include <common>')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\n${NOISE}${mirrors ? `uniform sampler2D tMirror; uniform vec2 uSize; uniform float uTime;\n${RINGS}` : ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\nfloat wear = roughness, relief = 0.0, shine = 0.0;\n${SURFACES[surface]}`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(wear, 0.05, 1.0);')
-      .replace('#include <normal_fragment_maps>', /* glsl */ `
-        vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
-        vec3 r1 = cross(dy, normal), r2 = cross(normal, dx);
-        float det = dot(dx, r1);
-        float fade = smoothstep(26.0, 4.0, vViewPosition.z);
-        normal = normalize(abs(det) * normal - sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2) * fade);
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nuniform float uId, uGain, uSelf, uIndoor, uLamps, uTime;\n${NOISE}${SKY}${water ? WATER : ''}`)
+      .replace('#include <lights_fragment_begin>', 'vec3 kept = diffuseColor.rgb;\nmaterial.diffuseColor = vec3(1.0);\n#include <lights_fragment_begin>')
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        vec3 p = vWorld;
+        vec3 N = inverseTransformDirection(normal, viewMatrix);
+        vec3 V = normalize(cameraPosition - p);
+        vec3 paint = kept;
+        float shine = 0.0;
+        ${brush ? BRUSH[brush] : ''}
+        // Watercolour: large soft patches, never flat plastic.
+        paint *= 0.93 + 0.14 * clouds((p.xy + p.z * 0.7) * 1.3);
+
+        float sun = smoothstep(0.16, 0.24, reflectedLight.directDiffuse.g * PI);
+        vec3 shade = paint * mix(vec3(0.50, 0.50, 0.86), vec3(0.62, 0.58, 0.88), 0.5 + 0.5 * N.y);
+        vec3 bright = paint * vec3(1.12, 1.0, 0.86);
+        #ifdef USE_LIGHTMAP
+          float lamp = texture2D(lightMap, vLightMapUv).g * uGain * uLamps;
+          float steps = smoothstep(0.10, 0.17, lamp) * 0.34 + smoothstep(0.34, 0.42, lamp) * 0.33 + smoothstep(0.85, 0.95, lamp) * 0.33;
+          vec3 room = paint * mix(vec3(0.46, 0.39, 0.64), vec3(1.16, 1.02, 0.76), steps);
+          room *= mix(vec3(0.72, 0.62, 0.82), vec3(1.0), smoothstep(0.25, 0.6, texture2D(aoMap, vAoMapUv).r));
+          shade = mix(shade + paint * steps * vec3(0.55, 0.36, 0.12), room, uIndoor);
+        #else
+          shade = mix(shade, paint * vec3(0.8, 0.68, 0.72), uIndoor);
+        #endif
+        vec3 c = mix(shade, bright, sun);
+        ${metal ? /* glsl */ `
+          vec3 R = reflect(-V, N);
+          float s = R.y + 0.25 * R.x;
+          c = paint * mix(vec3(0.42, 0.28, 0.42), vec3(0.86, 0.72, 0.62), smoothstep(-0.35, -0.3, s));
+          c = mix(c, paint * vec3(1.12, 1.04, 0.9), smoothstep(0.2, 0.25, s));
+          c = mix(c, vec3(1.25, 1.18, 1.0), smoothstep(0.93, 0.945, dot(R, normalize(vec3(0.45, 0.8, 0.5)))));
+        ` : ''}
+        ${pane ? /* glsl */ `
+          vec3 R = reflect(-V, N);
+          c = skyAt(normalize(R + vec3(0.0, 0.22, 0.0))) * mix(vec3(0.62, 0.68, 0.92), vec3(0.95), sun);
+          float glint = fract((p.x + p.y * 0.55) * 0.9);
+          c = mix(c, vec3(1.0), 0.28 * step(0.36, glint) * step(glint, 0.5) + 0.2 * step(0.55, glint) * step(glint, 0.585));
+        ` : ''}
+        ${water ? MIRROR : ''}
+        // A warm rim against the light.
+        float rim2 = pow(1.0 - max(dot(N, V), 0.0), 4.0) * smoothstep(0.2, 0.7, N.y * 0.5 + N.x * 0.7);
+        c += paint * rim2 * 0.35 * (1.0 - uIndoor);
+        c = mix(c, mix(vec3(1.0, 0.80, 0.42), vec3(1.0, 0.90, 0.64), smoothstep(0.5, 0.9, N.z)) * 0.97, uSelf);
+        float code = 1.4 / vViewPosition.z + dot(N, vec3(0.31, 0.17, 0.23)) + uId * 0.6;
+        gl_FragColor = vec4(c, code);
       `)
-      .replace('#include <opaque_fragment>', `${mirrors ? REFLECT : ''}\n#include <opaque_fragment>`)
   }
   return material
 }
 
 export const createGlow = (color) => new MeshBasicMaterial({ color, side: DoubleSide, fog: false })
 
-// Low clouds over a town at night, a little lighter near the roofs.
-export const createSky = () =>
+export const createSky = (shared) =>
   new ShaderMaterial({
     side: DoubleSide,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uTop: { value: new Color('#16293a') }, uLow: { value: new Color('#6d8ea8') } },
+    uniforms: shared,
     vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uTime;\nvarying vec3 vP;\n${SKY}\nvoid main() { gl_FragColor = vec4(skyAt(normalize(vP)), 0.0); }`,
+  })
+
+// Shop windows: two slanted strokes of light over what is inside.
+export const createGlass = () =>
+  new ShaderMaterial({
+    side: DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uTop, uLow;
       varying vec3 vP;
-      ${NOISE}
       void main() {
-        vec3 d = normalize(vP);
-        vec2 p = d.xz / (abs(d.y) + 0.25);
-        float c = clouds(p * 1.7 + uTime * 0.012) * 0.65 + clouds(p * 4.0 - uTime * 0.008) * 0.35;
-        vec3 sky = mix(uLow, uTop, smoothstep(-0.02, 0.62, d.y));
-        gl_FragColor = vec4(sky * (0.45 + 1.0 * c), 1.0);
+        float s = fract((vP.x + vP.y * 0.6 - cameraPosition.x * 0.12) * 0.42);
+        float stroke = step(0.3, s) * step(s, 0.42) + 0.7 * step(0.46, s) * step(s, 0.49);
+        gl_FragColor = vec4(vec3(0.93, 0.97, 1.0), 0.04 + stroke * 0.17);
       }
     `,
   })
 
 // A photo hanging from the ceiling. It bends a little with the walking speed.
 export function createPhoto(texture) {
-  const material = new MeshBasicMaterial({ map: texture, color: 0xe6e2dc, side: DoubleSide, fog: false })
+  const material = new MeshBasicMaterial({ map: texture, side: DoubleSide, fog: false })
   const bend = { value: 0 }
   material.userData.bend = bend
   material.customProgramCacheKey = () => 'shop-photo'

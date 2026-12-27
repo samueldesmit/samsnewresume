@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { FilmShader } from './film'
-import { createGlow, createPhoto, createSky, dress, SURFACE_OF } from './materials'
+import { createGlass, createGlow, createPhoto, createSky, createToon } from './materials'
 import { WALK } from './path'
 
 // Model coordinates are Blender's: x to the right, y into the shop, z up.
@@ -16,11 +16,9 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 const range = (v, a, b) => clamp((v - a) / (b - a))
 const ease = (t) => t * t * (3 - 2 * t)
 
-const LAMP = new THREE.Color('#ffb566')
-const SIGN = new THREE.Color('#ffd9a3')
-// Baked light is stored divided by 1.25 (see models/light.py).
-const BAKED = Math.PI * 1.25
-const EXPOSURE = { inside: 14.5, outside: 1.5, ground: 9 }
+const LAMP = new THREE.Color('#ffd68a')
+// How strong the baked lamp light (models/light.py) counts in each part.
+const GAIN = { inside: 4.2, outside: 1.6, ground: 6 }
 const BAKES = ['inside', 'outside', 'ground']
 const FIRST_CARD = 2.3
 const CARD_GAP = 0.2
@@ -54,37 +52,43 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 120)
 
   // Loading
-  const total = cases.length + 7
+  const total = cases.length + 8
   let loaded = 0
   const step = (value) => {
     onProgress?.(++loaded / total)
     return value
   }
   const textures = new THREE.TextureLoader()
-  const [gltf, bakes, ...photos] = await Promise.all([
+  const [gltf, bakes, painted, ...photos] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/media/shop.glb').then(step),
     Promise.all(BAKES.flatMap((n) => ['light', 'shade'].map((kind) => textures.loadAsync(`/media/light/${n}-${kind}.avif`).then(step)))),
+    textures.loadAsync('/media/sky.avif').then(step),
     ...cases.map((c) => textures.loadAsync(c.img).then(step)),
   ])
 
-  // Materials come with the model; here they get their baked light and surface.
+  // Every part gets its own cel paint; the lamp light was baked in Blender.
   const light = {}
   BAKES.forEach((name, i) => {
     const [map, shade] = [bakes[i * 2], bakes[i * 2 + 1]]
     for (const t of [map, shade]) t.flipY = false
     map.colorSpace = THREE.SRGBColorSpace
-    light[name] = { map, shade }
+    light[name] = { map, shade, gain: GAIN[name], indoor: name === 'inside' }
   })
-  const wet = { tMirror: { value: null }, uSize: { value: [1, 1] }, uTime: { value: 0 } }
-  const glow = createGlow(LAMP.clone().multiplyScalar(0.05))
-  const lit = createGlow(new THREE.Color('#e0a25c').multiplyScalar(0.55))
-  const glass = new THREE.MeshStandardMaterial({ color: 0x0a1216, roughness: 0.04, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })
+  painted.colorSpace = THREE.SRGBColorSpace
+  painted.wrapS = THREE.MirroredRepeatWrapping
+  painted.generateMipmaps = false
+  painted.minFilter = THREE.LinearFilter
+  const shared = { tSky: { value: painted }, tMirror: { value: null }, uSize: { value: [1, 1] }, uTime: { value: 0 }, uLamps: { value: 0 } }
+  const glow = createGlow(LAMP.clone())
+  const lit = createGlow(new THREE.Color('#ffd27a'))
+  const glass = createGlass()
   const made = new Map()
-  const bakeOf = (o) => {
+  const partOf = (o) => {
     for (let n = o; n; n = n.parent) {
       if (/^(inside|item)/.test(n.name)) return 'inside'
       if (/^(outside|door)/.test(n.name)) return 'outside'
       if (/^ground/.test(n.name)) return 'ground'
+      if (/^bell/.test(n.name)) return 'bell'
     }
     return ''
   }
@@ -93,20 +97,9 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     if (name === 'glow') return glow
     if (name === 'lit') return lit
     if (name === 'glass') return glass
-    const bake = bakeOf(o)
-    const key = `${bake}:${name}`
-    if (!made.has(key)) {
-      const m = o.material.clone()
-      m.side = THREE.DoubleSide
-      if (bake) {
-        m.lightMap = light[bake].map
-        m.aoMap = light[bake].shade
-        m.lightMapIntensity = 0
-        m.userData.exposure = EXPOSURE[bake] * BAKED
-      }
-      m.userData.inside = bake === 'inside' || /^bell/.test(o.parent?.name || o.name)
-      made.set(key, dress(m, SURFACE_OF[name], wet))
-    }
+    const part = partOf(o)
+    const key = `${part}:${name}`
+    if (!made.has(key)) made.set(key, createToon(name, shared, light[part], part === 'bell' ? { uIndoor: { value: 1 } } : {}))
     return made.get(key)
   }
   const root = gltf.scene
@@ -139,9 +132,9 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   const bell = pivot(named(/^bell/)[0], (b) => new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2))
   const letters = named(/^letter/).map((o) => {
     const group = pivot(o, centre)
-    const material = new THREE.MeshStandardMaterial({ color: 0xd9cfbd, roughness: 0.5, emissive: SIGN, emissiveIntensity: 0 })
+    const material = createToon('cream', shared)
     group.traverse((m) => m.isMesh && (m.material = material))
-    group.userData.material = material
+    group.userData.lamp = material.userData.uniforms.uSelf
     group.userData.push = 0
     return group
   })
@@ -157,7 +150,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   // Photos
   const cardGeometry = new THREE.PlaneGeometry(1, 0.75, 12, 12)
   const cordGeometry = new THREE.BoxGeometry(0.006, 1, 0.006).translate(0, 0.5, 0)
-  const cordMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.8 })
+  const cordMaterial = createToon('iron', shared, null, { uIndoor: { value: 1 } })
   const cards = photos.map((texture, i) => {
     texture.colorSpace = THREE.SRGBColorSpace
     texture.anisotropy = 8
@@ -178,55 +171,29 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     return { group, mesh, side: i % 2 ? 1 : -1, y: FIRST_CARD + i * CARD_GAP }
   })
 
-  // Sky
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 24), createSky())
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 24), createSky(shared))
   scene.add(sky)
-  scene.fog = new THREE.FogExp2(0x2a3f50, 0.011)
 
-  // The night: a cool sky and one soft lamp from across the street. All lamp
-  // light in and around the shop is baked.
-  const heaven = new THREE.HemisphereLight(0x8fb0d0, 0x39444d, 1.15)
-  const moonlight = new THREE.DirectionalLight(0xa9c4e6, 1.35)
-  moonlight.position.set(9, 15, 13)
-  moonlight.target.position.set(0, 3, 0)
-  moonlight.castShadow = true
-  moonlight.shadow.mapSize.set(2048, 2048)
-  Object.assign(moonlight.shadow.camera, { left: -17, right: 17, top: 15, bottom: -12, near: 1, far: 50 })
-  moonlight.shadow.bias = -0.0008
-  moonlight.shadow.normalBias = 0.02
-  moonlight.shadow.radius = 5
-  const lantern = new THREE.PointLight(LAMP, 0, 7.5, 1.6)
-  lantern.position.copy(at(5.75, -3.3, 4.5))
-  const counterLamp = new THREE.PointLight(LAMP, 0, 4, 1.6)
-  counterLamp.position.copy(at(0.5, 6.2, 2.2))
-  scene.add(heaven, moonlight, moonlight.target, lantern, counterLamp)
+  // One low sun from the right, for hard painted shadows.
+  const sun = new THREE.DirectionalLight(0xffffff, 1)
+  sun.position.set(12, 13, 15)
+  sun.target.position.set(0, 3, 0)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(4096, 4096)
+  Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 15, bottom: -12, near: 1, far: 50 })
+  sun.shadow.bias = -0.0006
+  sun.shadow.normalBias = 0.02
+  scene.add(sun, sun.target)
 
   const power = { lamps: 0 }
   const setPower = () => {
-    const p = power.lamps
-    lantern.intensity = p * 20
-    counterLamp.intensity = p * 3
-    glow.color.copy(LAMP).multiplyScalar(0.05 + p * 2.6)
-    for (const m of made.values()) if (m.lightMap) m.lightMapIntensity = p * m.userData.exposure
-  }
-
-  // What shiny things reflect: the lit shop inside, the street outside.
-  const studio = new THREE.PMREMGenerator(renderer)
-  const setReflections = () => {
-    const rooms = [at(0, 4.9, 1.75), at(0, -4.5, 1.9)].map((position) => studio.fromScene(scene, 0.01, 0.1, 100, { position }).texture)
-    for (const m of made.values()) {
-      m.envMap = rooms[m.userData.inside ? 0 : 1]
-      m.envMapIntensity = m.userData.inside ? 0.85 : 0.9
-    }
-    glass.envMap = rooms[1]
-    glass.envMapIntensity = 1.6
-    for (const l of letters) l.userData.material.envMap = rooms[1]
-    studio.dispose()
+    shared.uLamps.value = power.lamps
+    glow.color.copy(LAMP).multiplyScalar(0.35 + power.lamps * 1.5)
   }
 
   // The film
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }))
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.24, 0.5, 1)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.6, 0.95)
   const film = new ShaderPass(FilmShader)
   composer.addPass(new RenderPass(scene, camera))
   composer.addPass(bloom)
@@ -235,7 +202,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   // The mirror image in the wet street, seen from below the ground.
   const puddles = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 })
   const below = new THREE.PerspectiveCamera()
-  wet.tMirror.value = puddles.texture
+  shared.tMirror.value = puddles.texture
 
   const state = { view: '/', scroll: 0, speed: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0 }
   const pos = new THREE.Vector3()
@@ -250,7 +217,9 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     composer.setPixelRatio(dpr)
     composer.setSize(w, h)
     puddles.setSize(Math.round(w * dpr * 0.5), Math.round(h * dpr * 0.5))
-    wet.uSize.value = [w * dpr, h * dpr]
+    shared.uSize.value = [w * dpr, h * dpr]
+    film.uniforms.uPixel.value = [1 / (w * dpr), 1 / (h * dpr)]
+    film.uniforms.uLine.value = Math.max(0.75, dpr * 0.62)
     film.uniforms.uAspect.value = w / h
     camera.aspect = w / h
     state.portrait = range(camera.aspect, 1.25, 0.5)
@@ -385,7 +354,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     }
     film.uniforms.uRain.value = range(camera.position.z, 0.3, 3)
     film.uniforms.uDrift.value = camera.position.x * 0.12
-    film.uniforms.uTime.value = wet.uTime.value = sky.material.uniforms.uTime.value = state.time
+    film.uniforms.uTime.value = shared.uTime.value = state.time
     composer.render()
     state.drawn = true
   }
@@ -420,11 +389,6 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   scene.updateMatrixWorld(true)
   // Build the shaders in the background, so the counter keeps running.
   await renderer.compileAsync(scene, camera)
-  power.lamps = 1
-  setPower()
-  cards.forEach((c) => (c.group.visible = false))
-  setReflections()
-  power.lamps = 0
   setPower()
   update(0)
   render()
@@ -448,11 +412,11 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       gsap.killTweensOf(power)
       gsap.to(power, { lamps: 1, duration: instant ? 0 : 0.9, ease: 'power2.inOut', onUpdate: setPower, onComplete: setPower })
       letters.forEach((l, i) => {
-        const m = l.userData.material
+        const m = l.userData.lamp
         gsap.killTweensOf(m)
-        if (instant) return void (m.emissiveIntensity = 0.95)
+        if (instant) return void (m.value = 1)
         const tl = gsap.timeline({ delay: 0.5 + i * 0.11 })
-        tl.to(m, { emissiveIntensity: 0.8, duration: 0.05 }).to(m, { emissiveIntensity: 0.2, duration: 0.07 }).to(m, { emissiveIntensity: 0.95, duration: 0.25 })
+        tl.to(m, { value: 0.8, duration: 0.05 }).to(m, { value: 0.15, duration: 0.07 }).to(m, { value: 1, duration: 0.25 })
       })
     },
     ring() {
@@ -480,7 +444,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       composer.dispose()
       bloom.dispose()
       puddles.dispose()
-      bakes.forEach((t) => t.dispose())
+      for (const t of [...bakes, painted]) t.dispose()
       renderer.dispose()
     },
   }
