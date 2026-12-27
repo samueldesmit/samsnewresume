@@ -2,11 +2,11 @@ import profilePic from '../assets/sam_profile_picture.png'
 
 const EXPERIENCE = [
   { company: 'Strix NL', role: 'Senior Shopify developer', desc: 'Complete Shopify projects for Dutch and international brands: theme, data migration, store setup and launch.' },
-  { company: 'Endeavour', role: 'Frontend developer', desc: 'Kept building Shopify stores after surf&turf became Endeavour.' },
-  { company: 'surf&turf', role: 'Frontend developer', desc: 'Custom Shopify themes and storefront features, for brands such as Idyl and Gray Label.' },
+  { company: 'Endeavour', role: 'Shopify developer', desc: 'Custom themes, checkout extensions and Shopify Functions, from first build to ongoing development.' },
+  { company: 'surf&turf', role: 'Shopify developer', desc: 'Custom Shopify themes and tailor-made storefront features, for brands such as Idyl and Gray Label.' },
 ]
 
-const EXPERTISE = ['Forward deployed engineering', 'Theme development', 'Platform migrations', 'B2B', 'International stores', 'Bundles and promotions', 'Data imports', 'Workflow automation', 'AI-assisted development']
+const EXPERTISE = ['Forward deployed engineering', 'Custom themes', 'Checkout extensions', 'Shopify Functions', 'Platform migrations', 'B2B', 'International stores', 'Bundles and promotions', 'Data imports', 'Workflow automation', 'AI-assisted development']
 
 const TOOLKIT = ['Shopify', 'Liquid', 'Shopify Flow', 'HTML', 'CSS / Sass', 'Tailwind', 'React', 'Javascript', 'GraphQL', 'Matrixify', 'Klaviyo', 'Make.com', 'N8N', 'Figma', 'Jira', 'Confluence', 'Claude', 'Cursor']
 
@@ -23,7 +23,8 @@ export default function About() {
               and a working prototype to the launch and everything after it.
             </p>
             <p className="about-text">
-              I build custom themes, move stores to Shopify and set up what a brand needs
+              I build custom themes, checkout extensions and Shopify Functions, move
+              stores to Shopify and set up what a brand needs
               to sell, such as B2B, multiple markets, bundles and automations. I use AI
               every day to build faster, and I check the result myself. Before Strix I
               built Shopify stores at surf&turf, which later became Endeavour.
