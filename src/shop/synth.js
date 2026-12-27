@@ -1,11 +1,10 @@
 import * as THREE from 'three'
-import { BASIC, FULL, RACK, START } from './rack'
+import { BASIC, cableColour, FULL, RACK, START } from './rack'
 import { clamp, createCase, createKnobs, createPad, createPicture, INK, inside, LABEL, mesh, nearest, TITLE } from './gear'
 
 const W = 0.8
 const H = 0.52
 const CELL = { w: W / 5, h: H / 2 }
-const CABLES = ['red', 'ochre', 'blue', 'cream', 'leaf', 'terra']
 const HALF = Math.PI / 2
 
 // Where every knob and jack sits.
@@ -16,18 +15,20 @@ RACK.forEach((m, i) => {
   const top = (i < 5 ? 1 : 0) * CELL.h
   m.at = { x: cx, y: top }
   const wide = m.id === 'main'
-  m.knobs.forEach(([name, value], k) => {
-    const x = cx + (wide ? -0.044 : m.knobs.length > 1 ? (k - 0.5) * 0.076 : 0)
-    knobs.push({ id: `${m.id}.${name}`, name, x, y: top - 0.09, value, stops: name === 'octave' ? 5 : 0 })
+  m.knobs.forEach(([name, value, label, small], k) => {
+    const x = cx + (wide ? -0.044 : m.knobs.length > 1 && !small ? (k - 0.5) * 0.076 : 0)
+    // A small knob sits across from the upper jack and sets how much it does.
+    if (small) knobs.push({ id: `${m.id}.${name}`, name: label, small, x: cx + 0.038, y: top - 0.158, value })
+    else knobs.push({ id: `${m.id}.${name}`, name: label, x, y: top - 0.09, value, stops: name === 'octave' ? 5 : 0 })
   })
   for (const kind of ['in', 'out']) {
-    for (const [name, x, row] of m[`${kind}s`] ?? []) jacks.push({ id: `${m.id}.${name}`, name, kind, x: cx + x * 0.076, y: top - (row ? 0.215 : 0.155) })
+    for (const [name, x, row, label] of m[`${kind}s`] ?? []) jacks.push({ id: `${m.id}.${name}`, name, label, kind, x: cx + x * 0.076, y: top - (row ? 0.215 : 0.155) })
   }
 })
 const jackOf = (id) => jacks.find((j) => j.id === id)
 
 // The printed front: colours, names, and a dark label for every output.
-const print = (dials) => (c, X, Y, k) => {
+const print = (sets) => (c, X, Y, k) => {
   c.fillStyle = '#fff3dc'
   c.fillRect(0, 0, W * k, H * k)
   for (const m of RACK) {
@@ -42,7 +43,7 @@ const print = (dials) => (c, X, Y, k) => {
     c.lineWidth = 0.0022 * k
     c.strokeRect(left, top, CELL.w * k, CELL.h * k)
   }
-  dials.print(c, X, Y, k)
+  sets.forEach((dials) => dials.print(c, X, Y, k))
   c.font = LABEL(0.0115 * k)
   c.fillStyle = INK
   for (const m of RACK) if (m.hold !== undefined) c.fillText('hold', X(m.at.x - 0.034), Y(m.at.y - 0.158))
@@ -56,7 +57,7 @@ const print = (dials) => (c, X, Y, k) => {
       c.fill()
     }
     c.fillStyle = j.kind === 'out' ? '#fffaf1' : INK
-    c.fillText(j.name, X(j.x), y)
+    c.fillText(j.label, X(j.x), y)
   }
 }
 
@@ -64,8 +65,8 @@ export function createSynth(place, paint, song, deck, calm) {
   const front = createPicture(W, H, 2560)
   const unit = createCase({ w: W, h: H, tilt: 0.36, ...place }, paint, front.texture)
   const { face } = unit
-  const dials = createKnobs(knobs, face, paint, song)
-  front.draw(print(dials))
+  const sets = [createKnobs(knobs.filter((n) => !n.small), face, paint, song), createKnobs(knobs.filter((n) => n.small), face, paint, song, 0.6)]
+  front.draw(print(sets))
   const nut = new THREE.TorusGeometry(0.0125, 0.0036, 10, 28)
   const hole = new THREE.CircleGeometry(0.0115, 24)
   const halo = new THREE.RingGeometry(0.0175, 0.022, 32)
@@ -78,7 +79,7 @@ export function createSynth(place, paint, song, deck, calm) {
 
   // Lights: the eight steps, the wobble, and a scope on the speaker.
   const lamp = (x, y) => mesh(new THREE.SphereGeometry(0.0048, 14, 10), new THREE.MeshBasicMaterial({ color: '#8c3b46' }), face, x, y, 0.003)
-  const seq = RACK[0].at
+  const seq = RACK.find((m) => m.id === 'seq').at
   const lights = Array.from({ length: 8 }, (_, i) => lamp(seq.x + (i - 3.5) * 0.0172, seq.y - 0.158))
   const screen = document.createElement('canvas')
   screen.width = 256
@@ -99,11 +100,10 @@ export function createSynth(place, paint, song, deck, calm) {
 
   // Cables
   const cables = []
-  let colour = 0
   const plugShape = new THREE.CylinderGeometry(0.0085, 0.0085, 0.03, 16).rotateX(HALF).translate(0, 0, 0.017)
   const tip = new THREE.Vector3()
   const makeCable = (from, to) => {
-    const material = paint(CABLES[colour++ % CABLES.length])
+    const material = paint(cableColour(from?.id))
     const cable = { from, to, end: new THREE.Vector3(), sag: 0, speed: 0, moving: true, line: mesh(new THREE.BufferGeometry(), material, face), plugs: [0, 1].map(() => mesh(plugShape, material, face)) }
     cables.push(cable)
     return cable
@@ -149,6 +149,7 @@ export function createSynth(place, paint, song, deck, calm) {
   const tell = () => listeners.forEach((f) => f(live()))
 
   const plug = (cable) => {
+    for (const part of [cable.line, ...cable.plugs]) part.material = paint(cableColour(cable.from.id))
     if (cables.some((k) => k !== cable && k.from === cable.from && k.to === cable.to)) return removeCable(cable)
     cable.speed += 0.5
     cable.moving = true
@@ -161,7 +162,6 @@ export function createSynth(place, paint, song, deck, calm) {
       removeCable(cables[0])
     }
     hand = null
-    colour = 0
     for (const [from, to] of list) plug(makeCable(jackOf(from), jackOf(to)))
     tell()
   }
@@ -240,7 +240,7 @@ export function createSynth(place, paint, song, deck, calm) {
       hand = null
     },
     update(dt, time, now, open) {
-      dials.update(calm ? 1 : 0.3)
+      sets.forEach((dials) => dials.update(calm ? 1 : 0.3))
       for (const cable of [...cables]) if (cable.moving) drawCable(cable, Math.min(dt, 0.02))
       lights.forEach((l, i) => l.material.color.set(now?.step === i ? (now.on ? '#ffd23c' : '#e2574a') : '#8c3b46'))
       for (const e of envelopes) {

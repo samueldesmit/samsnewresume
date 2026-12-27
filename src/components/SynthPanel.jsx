@@ -4,7 +4,7 @@ import { MACHINES } from '../shop/path'
 
 const TEXT = {
   drums: { name: 'Drums', hint: 'Pick a drum, tap the steps', fill: 'Next beat', clear: 'Clear' },
-  synth: { name: 'Synth', hint: 'Turn a knob, or move a cable', silent: 'Drag a cable from Amp to Speaker', fill: 'Patch it', clear: 'Unplug all' },
+  synth: { name: 'Synth', hint: 'Turn a knob, or move a cable', silent: 'Drag a cable from VCA out to Output', fill: 'Patch it', clear: 'Unplug all' },
   sequencer: { name: 'Sequencer', hint: 'Move the faders, it stays in key', fill: 'New melody', clear: 'Clear' },
 }
 

@@ -26,12 +26,14 @@ export function createSound(song) {
 
   // Tone: a triangle that turns into a saw
   const noteIn = gain(1200)
+  const fm = gain(300)
   const toneOut = gain(0.32)
   const [soft, sharp] = ['triangle', 'sawtooth'].map((type) => {
     const o = ctx.createOscillator()
     const g = gain(0.5)
     o.type = type
     noteIn.connect(o.detune)
+    fm.connect(o.detune)
     o.connect(g).connect(toneOut)
     o.start()
     sources.push(o)
@@ -93,12 +95,14 @@ export function createSound(song) {
   speaker.connect(filter('highpass', 30)).connect(duck).connect(limit).connect(scope).connect(master).connect(ctx.destination)
 
   const outs = { 'seq.note': note, 'seq.gate': gate, 'osc.out': toneOut, 'lfo.out': lfo, 'noise.out': rainOut, 'filter.out': low, 'amp.out': loud, 'env1.out': env1.output, 'env2.out': env2.output, 'echo.out': echoOut }
-  const ins = { 'osc.note': noteIn, 'filter.in': filterIn, 'filter.mod': mod, 'amp.in': amp, 'amp.level': level, 'env1.gate': env1.input, 'env2.gate': env2.input, 'echo.in': echoIn, 'main.in': speaker }
+  const ins = { 'osc.note': noteIn, 'osc.fm': fm, 'filter.in': filterIn, 'filter.mod': mod, 'amp.in': amp, 'amp.level': level, 'env1.gate': env1.input, 'env2.gate': env2.input, 'echo.in': echoIn, 'main.in': speaker }
 
   const knobs = {
     // The octave knob clicks from C1 to C5, so the synth is never out of tune.
     'osc.octave': (v) => [soft, sharp].forEach(({ o }) => set(o.frequency, 32.703 * 2 ** Math.round(v * 4))),
     'osc.shape': (v) => { set(soft.g.gain, 1 - v); set(sharp.g.gain, v * 0.8) },
+    'osc.fm': (v) => set(fm.gain, v ** 3 * 2400),
+    'filter.depth': (v) => set(mod.gain, v * v * 6000),
     'lfo.speed': (v) => set(lfo.frequency, between(v, 0.08, 14)),
     'noise.colour': (v) => set(rain.frequency, between(v, 200, 12000)),
     'filter.open': (v) => set(low.frequency, between(v, 90, 7000)),
