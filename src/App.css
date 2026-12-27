@@ -173,6 +173,33 @@
   color: rgba(255, 255, 255, 0.75);
 }
 
+.about-text + .about-text {
+  margin-top: 20px;
+}
+
+.experience-list {
+  display: grid;
+  gap: 24px;
+}
+
+.experience-company {
+  margin: 0;
+  font-size: 20px;
+  color: #fff;
+}
+
+.experience-role,
+.experience-desc {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.experience-desc {
+  color: rgba(255, 255, 255, 0.55);
+}
+
 .about-grid {
   display: grid;
   grid-template-columns: 1fr;

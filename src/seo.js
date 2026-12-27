@@ -10,7 +10,7 @@ export const PAGES = {
   },
   '/about': {
     title: 'About | Sam de Smit, Shopify developer',
-    description: 'Custom theme development, app integrations, conversion optimization and workflow automation on Shopify. Read more about Sam de Smit and the toolkit behind the work.',
+    description: 'Sam de Smit is a senior Shopify developer at Strix NL: custom themes, migrations to Shopify, B2B and automation, close to the client from prototype to launch.',
   },
   '/work': {
     title: 'Shopify webshops I worked on | Sam de Smit',
