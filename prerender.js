@@ -46,7 +46,7 @@ export default function prerender() {
         const indexed = page.index !== false
         const head = [
           `<title>${escape(page.title)}</title>`,
-          `<meta name="description" content="${escape(page.description)}" />`,
+          ...(page.description ? [`<meta name="description" content="${escape(page.description)}" />`] : []),
           ...(indexed
             ? [
                 `<link rel="canonical" href="${url}" />`,

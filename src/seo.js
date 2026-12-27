@@ -20,26 +20,11 @@ export const PAGES = {
     title: 'Contact | Sam de Smit, Shopify developer',
     description: 'Get in touch with Sam de Smit about Shopify theme development, a redesign or technical support for your webshop.',
   },
-  '/wekker': {
-    title: 'Wekker | Sam de Smit',
-    description: 'A DIY e-ink alarm clock with an ESP32 and a 3D-printed case.',
+  '/prive': {
+    title: 'Privé | Sam de Smit',
+    description: '',
     index: false,
     hydrate: false,
-  },
-  '/games': {
-    title: 'Games | Sam de Smit',
-    description: 'Zelfgemaakte spelletjes, speelbaar in de browser.',
-    index: false,
-  },
-  '/games/slakkie-sprint': {
-    title: 'Slakkie Sprint | Sam de Smit',
-    description: 'Spring als slak over blokken, kevers en egels.',
-    index: false,
-  },
-  '/games/zingracer': {
-    title: 'ZingRacer | Sam de Smit',
-    description: 'Kies een auto en zing het merk. Hoe hoger je zingt, hoe harder hij gaat.',
-    index: false,
   },
 }
 
@@ -51,4 +36,7 @@ export const NOT_FOUND = {
 }
 
 export const normalizePath = (pathname) => pathname.replace(/\/+$/, '') || '/'
-export const getPage = (pathname) => PAGES[normalizePath(pathname)] || NOT_FOUND
+export const getPage = (pathname) => {
+  const path = normalizePath(pathname)
+  return PAGES[path.startsWith('/prive/') ? '/prive' : path] || NOT_FOUND
+}
