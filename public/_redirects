@@ -1,1 +1,8 @@
-/*    /index.html   200
+/wekker              /prive/wekker               302
+/games               /prive/games                302
+/games/*             /prive/games/:splat         302
+/zingracer           /prive/games/zingracer      302
+/zingracer.html      /prive/zingracer.html       302
+/slakkiesprint       /prive/games/slakkie-sprint 302
+/slakkiesprint.html  /prive/slakkiesprint.html   302
+/prive/*             /prive.html                 200
