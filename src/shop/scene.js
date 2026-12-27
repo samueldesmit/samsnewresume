@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { FilmShader } from './film'
 import { createGlass, createGlow, createPhoto, createSky, createToon } from './materials'
 import { WALK } from './path'
-import { createSynth } from './synth'
+import { createStudio } from './studio'
 
 // Model coordinates are Blender's: x to the right, y into the shop, z up.
 const at = (x, y, z) => new THREE.Vector3(x, z, -y)
@@ -133,11 +133,9 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   across(0, 27)
   across(-10.1, 27.3)
 
-  // The synth on the counter
-  const synth = createSynth(shared, calm)
-  synth.group.position.copy(at(-1.1, 7.3, 1.066))
-  scene.add(synth.group)
-  const synthBox = new THREE.Box3().setFromObject(synth.group)
+  // The synth, the sequencer and the drum computer on the counter
+  const studio = createStudio(shared, calm)
+  scene.add(studio.group)
 
   // Moving parts get a pivot of their own.
   const box = new THREE.Box3()
@@ -296,7 +294,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     }
     if (!view) pos.x += Math.sin(range(state.scroll, WALK.firstCard, WALK.lastCard) * Math.PI * 8) * 0.05
     if (state.focus > 0) {
-      synth.view(camera, near.pos, near.look)
+      studio.view(camera, near.pos, near.look)
       pos.lerp(near.pos, state.focus)
       look.lerp(near.look, state.focus)
     }
@@ -389,7 +387,9 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       if (ahead > 0.5 && d < best) [best, active] = [d, i]
     })
     if (view || state.scroll < WALK.doorOpen + 0.02 || state.scroll > WALK.lastCard + 0.02) active = -1
-    synth.update(dt, state.time)
+    studio.update(dt, state.time)
+    // The lamps dance along with the kick.
+    if (studio.beat() > 0.01 && !calm) glow.color.copy(LAMP).multiplyScalar(0.35 + power.lamps * (1.5 + studio.beat() * 1.2))
     // No name tag while you look the other way.
     if (state.touring || Math.cos(state.yaw) < 0.8) active = -1
     if (active !== state.active) {
@@ -507,36 +507,33 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       state.dragging = false
       state.toYaw += clamp((vx / window.innerHeight) * 9, -0.7, 0.7)
     },
-    // Walk up to the synth, or step back.
-    play(on) {
+    // Walk up to a machine ('synth', 'sequencer' or 'drums'), or step back.
+    play(name) {
+      const on = Boolean(name)
       state.touring = on
       gsap.to(state, { focus: on ? 1 : 0, duration: calm ? 0 : 1.3, ease: 'power3.inOut', overwrite: 'auto' })
       if (on) {
         state.toPitch = 0
         state.toYaw = Math.round(state.toYaw / (Math.PI * 2)) * Math.PI * 2
-        synth.start()
-      } else synth.stop()
+        studio.start(name)
+      } else studio.stop()
     },
     synth: {
-      fill: synth.fill,
-      clear: synth.clear,
-      listen: synth.listen,
-      level: synth.level,
-      up: synth.up,
-      down: (x, y) => synth.down(aim(x, y), y),
-      move: (x, y) => synth.move(aim(x, y), y),
+      ...studio.controls,
+      down: (x, y) => studio.controls.down(aim(x, y), y),
+      move: (x, y) => studio.controls.move(aim(x, y), y),
       where(id) {
-        const p = synth.where(id).project(camera)
+        const p = studio.where(id).project(camera)
         return [((p.x + 1) / 2) * window.innerWidth, ((1 - p.y) / 2) * window.innerHeight]
       },
     },
-    // What is under a click: 'bell', 'synth', the index of a photo, or null.
+    // What is under a click: 'bell', a machine, the index of a photo, or null.
     pick(clientX, clientY) {
       aim(clientX, clientY)
       if (camera.position.distanceTo(bell.position) < 2.4 && touched(bell)) return 'bell'
       const card = pointedCard()
       if (card >= 0) return card
-      return camera.position.distanceTo(synth.group.position) < 4.5 && ray.ray.intersectsBox(synthBox) ? 'synth' : null
+      return camera.position.z < -3.2 ? studio.hit(ray.ray) : null
     },
     resize,
     destroy() {
@@ -547,7 +544,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
         o.geometry?.dispose()
         o.material?.dispose?.()
       })
-      synth.destroy()
+      studio.destroy()
       cards.forEach((c) => c.mesh.material.userData.label.value.dispose())
       photos.forEach((t) => t.dispose())
       composer.dispose()

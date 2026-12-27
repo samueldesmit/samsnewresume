@@ -108,7 +108,7 @@ export function createToon(name, shared, bake, own = {}, map = null) {
   const metal = name === 'brass' || name === 'steel'
   const pane = name === 'pane'
   const material = new MeshLambertMaterial({ color: PAINTS[name] ?? '#ffffff', side: DoubleSide, map, lightMap: bake?.map ?? null, aoMap: bake?.shade ?? null })
-  const uniforms = { uId: { value: (++count * 0.381966) % 1 }, uGain: { value: bake?.gain ?? 0 }, uSelf: { value: 0 }, uIndoor: { value: bake?.indoor ? 1 : 0 }, ...own }
+  const uniforms = { uId: { value: (++count * 0.381966) % 1 }, uGain: { value: bake?.gain ?? 0 }, uSelf: { value: 0 }, uGlow: { value: new Color(1.0, 0.9, 0.64) }, uIndoor: { value: bake?.indoor ? 1 : 0 }, ...own }
   material.userData.uniforms = uniforms
   material.customProgramCacheKey = () => `cel-${brush}-${metal}-${pane}`
   material.onBeforeCompile = (shader) => {
@@ -117,7 +117,7 @@ export function createToon(name, shared, bake, own = {}, map = null) {
       .replace('#include <common>', 'varying vec3 vWorld;\n#include <common>')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nuniform float uId, uGain, uSelf, uIndoor, uLamps, uTime;\n${NOISE}${SKY}${water ? WATER : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nuniform vec3 uGlow;\nuniform float uId, uGain, uSelf, uIndoor, uLamps, uTime;\n${NOISE}${SKY}${water ? WATER : ''}`)
       .replace('#include <lights_fragment_begin>', 'vec3 kept = diffuseColor.rgb;\nmaterial.diffuseColor = vec3(1.0);\n#include <lights_fragment_begin>')
       .replace('#include <opaque_fragment>', /* glsl */ `
         vec3 p = vWorld;
@@ -159,7 +159,7 @@ export function createToon(name, shared, bake, own = {}, map = null) {
         // A warm rim against the light.
         float rim2 = pow(1.0 - max(dot(N, V), 0.0), 4.0) * smoothstep(0.2, 0.7, N.y * 0.5 + N.x * 0.7);
         c += paint * rim2 * 0.35 * (1.0 - uIndoor);
-        c = mix(c, mix(vec3(1.0, 0.80, 0.42), vec3(1.0, 0.90, 0.64), smoothstep(0.5, 0.9, N.z)) * 0.97, uSelf);
+        c = mix(c, mix(vec3(1.0, 0.80, 0.42), uGlow, max(uIndoor, smoothstep(0.5, 0.9, N.z))) * 0.97, uSelf);
         float code = 1.4 / vViewPosition.z + dot(N, vec3(0.31, 0.17, 0.23)) + uId * 0.6;
         gl_FragColor = vec4(c, code);
       `)

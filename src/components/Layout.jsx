@@ -144,9 +144,10 @@ export default function Layout() {
   }, [])
   const pick = useCallback((x, y) => shop.current?.pick(x, y) ?? null, [])
   // Playing the synth holds the page still.
-  const play = useCallback((on) => {
+  const play = useCallback((name) => {
+    const on = Boolean(name)
     if (on && !shop.current) return
-    shop.current?.play(on)
+    shop.current?.play(name)
     setPlaying(on)
     document.documentElement.classList.toggle('is-playing', on)
     if (on) lenis.current?.stop()

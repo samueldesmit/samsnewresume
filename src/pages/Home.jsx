@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SynthPanel from '../components/SynthPanel'
+import { MACHINES } from '../shop/path'
 import { CASES } from '../content'
 import { useShop } from '../shop/context'
 import { WALK } from '../shop/path'
@@ -70,7 +71,7 @@ export default function Home() {
     if (!d) {
       if (event.pointerType === 'touch') return
       const hit = event.target === floor.current ? pick(x, y) : null
-      floor.current.style.cursor = hit === 'bell' || hit === 'synth' || CASES[hit]?.url ? 'pointer' : 'grab'
+      floor.current.style.cursor = hit === 'bell' || MACHINES.includes(hit) || CASES[hit]?.url ? 'pointer' : 'grab'
       return
     }
     if (!d.moved && Math.hypot(x - d.startX, y - d.startY) > 6) {
@@ -94,7 +95,7 @@ export default function Home() {
     if (event.type !== 'pointerup') return
     const hit = pick(event.clientX, event.clientY)
     if (hit === 'bell') ringBell()
-    else if (hit === 'synth') play(true)
+    else if (MACHINES.includes(hit)) play(hit)
     else if (CASES[hit]?.url) window.open(CASES[hit].url, '_blank', 'noopener')
   }
   const panel = (name) => `panel panel-${name}${step === name && !playing ? ' is-shown' : ''}`
@@ -119,7 +120,7 @@ export default function Home() {
         <p className="line"><span>Hey, I’m Sam.</span></p>
         <p className="panel-text">Senior Shopify developer and forward deployed engineer at Strix NL.</p>
         <Link className="button" to="/about">More about me</Link>
-        <button type="button" className="button button-lamp" onClick={() => play(true)}>Play the synth</button>
+        <button type="button" className="button button-lamp" onClick={() => play('synth')}>Play some music</button>
       </div>
 
       <p className={`look${step === 'walk' && !looked && !playing ? ' is-shown' : ''}`}>Drag to look around</p>
