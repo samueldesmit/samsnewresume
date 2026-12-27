@@ -2,7 +2,8 @@ import profilePic from '../assets/sam_profile_picture.png'
 
 const EXPERIENCE = [
   { company: 'Strix NL', role: 'Senior Shopify developer', desc: 'Complete Shopify projects for Dutch and international brands: theme, data migration, store setup and launch.' },
-  { company: 'Endeavour (formerly surf&turf)', role: 'Frontend developer', desc: 'Custom Shopify themes and storefront features, for brands such as Idyl and Gray Label.' },
+  { company: 'Endeavour', role: 'Frontend developer', desc: 'Kept building Shopify stores after surf&turf became Endeavour.' },
+  { company: 'surf&turf', role: 'Frontend developer', desc: 'Custom Shopify themes and storefront features, for brands such as Idyl and Gray Label.' },
 ]
 
 const EXPERTISE = ['Forward deployed engineering', 'Theme development', 'Platform migrations', 'B2B', 'International stores', 'Bundles and promotions', 'Data imports', 'Workflow automation', 'AI-assisted development']
@@ -25,8 +26,7 @@ export default function About() {
               I build custom themes, move stores to Shopify and set up what a brand needs
               to sell, such as B2B, multiple markets, bundles and automations. I use AI
               every day to build faster, and I check the result myself. Before Strix I
-              built Shopify stores at Endeavour, which was still called surf&turf when I
-              started.
+              built Shopify stores at surf&turf, which later became Endeavour.
             </p>
           </div>
           <img src={profilePic} alt="Sam de Smit" className="about-photo" />
