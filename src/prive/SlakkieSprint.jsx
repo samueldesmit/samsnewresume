@@ -6,9 +6,9 @@ import cover from './game-slakkie-sprint.jpg'
 // op telefoon en tablet open je hem los op het hele scherm.
 export default function SlakkieSprint() {
   return (
-    <div className="page-game">
+    <div className="sheet page-game">
       <Link to="/prive/games" className="game-back">&larr; Alle games</Link>
-      <h1 className="page-title">Slakkie Sprint</h1>
+      <h1 className="title">Slakkie Sprint</h1>
       <p className="game-intro game-intro-desktop">
         Pijltjes of A/D om te lopen, spatie of W om te springen. Zet het geluid aan: als de slak loopt,
         hoor je Fender, Mat of Lewis (kies op het startscherm). Met de knop rechtsboven in het spel speel je op het volledige scherm.

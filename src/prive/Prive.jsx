@@ -7,11 +7,11 @@ import ZingRacer from './ZingRacer'
 
 function Overview() {
   return (
-    <div className="page-games">
-      <h1 className="page-title">Privé</h1>
+    <div className="sheet page-games">
+      <h1 className="title">Privé</h1>
       <div className="contact-links">
-        <Link to="/prive/games" className="contact-link">Games</Link>
-        <Link to="/prive/wekker" className="contact-link">Wekker</Link>
+        <Link to="/prive/games" className="button">Games</Link>
+        <Link to="/prive/wekker" className="button">Wekker</Link>
       </div>
     </div>
   )

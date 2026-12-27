@@ -99,9 +99,9 @@ export default function Wekker() {
         : `last seen ${Math.round(gezienSec / 60)} min ago`
 
   return (
-    <div className="page-wekker">
-      <h1 className="page-title">Wekker</h1>
-      <p className="contact-text">
+    <div className="sheet page-wekker">
+      <h1 className="title">Wekker</h1>
+      <p className="lead">
         My DIY e-ink alarm clock: an ESP32, a 4.2&Prime; e-paper display, an MP3
         module and a 3D-printed case. It shows the weather, sunrise and sunset
         and a rain forecast, rings with birdsong (or a rooster) and turns on the
@@ -122,7 +122,7 @@ export default function Wekker() {
               autoComplete="current-password"
             />
           </div>
-          <button type="submit" className="contact-submit">Unlock</button>
+          <button type="submit" className="button">Unlock</button>
           {fout && <p className="form-message">{fout}</p>}
         </form>
       ) : (
@@ -169,7 +169,7 @@ export default function Wekker() {
             />
           </div>
 
-          <button type="button" className="contact-submit" onClick={opslaan}>
+          <button type="button" className="button" onClick={opslaan}>
             Save to clock
           </button>
           {melding && <p className="form-message">{melding}</p>}

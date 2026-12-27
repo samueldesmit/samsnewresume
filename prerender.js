@@ -37,7 +37,7 @@ export default function prerender() {
         name: 'Sam de Smit',
         alternateName: 'Samuel de Smit',
         url: `${SITE}/`,
-        jobTitle: 'Shopify developer',
+        jobTitle: 'Senior Shopify developer',
         sameAs: ['https://www.linkedin.com/in/samueldesmit', 'https://github.com/samueldesmit'],
       })
 
@@ -55,6 +55,10 @@ export default function prerender() {
                 `<meta property="og:title" content="${escape(page.title)}" />`,
                 `<meta property="og:description" content="${escape(page.description)}" />`,
                 `<meta property="og:url" content="${url}" />`,
+                `<meta property="og:image" content="${SITE}/og.jpg" />`,
+                '<meta property="og:image:width" content="1200" />',
+                '<meta property="og:image:height" content="630" />',
+                '<meta name="twitter:card" content="summary_large_image" />',
               ]
             : ['<meta name="robots" content="noindex" />']),
           ...(route === '/' ? [`<script type="application/ld+json">${person}</script>`] : []),

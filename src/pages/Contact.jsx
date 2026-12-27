@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { useShop } from '../shop/context'
 
 export default function Contact() {
+  const { ring } = useShop()
   const [message, setMessage] = useState('')
 
   const onSubmit = async (event) => {
@@ -23,23 +25,22 @@ export default function Contact() {
       }).then((res) => res.json())
 
       if (res.success) {
-        setMessage('Message sent successfully!')
+        ring()
+        setMessage('Got it, thanks! I will get back to you.')
         event.target.reset()
       } else {
-        setMessage('Something went wrong. Please try again.')
+        setMessage('That did not work. Try again, or message me on LinkedIn.')
       }
-    } catch (error) {
-      setMessage('Something went wrong. Please try again.')
+    } catch {
+      setMessage('That did not work. Try again, or message me on LinkedIn.')
     }
   }
 
   return (
-    <div className="page-contact">
-      <h1 className="page-title">Get in touch</h1>
-      <p className="contact-text">
-        Thank you for taking the time to check out my work! I'd love to chat about what
-        we can do for each other and how my experience and skills fit your team. Feel free
-        to reach out.
+    <div className="sheet sheet-contact">
+      <h1 className="title">Contact</h1>
+      <p className="lead">
+        Working on a Shopify project, or just want to talk shop? Send me a message.
       </p>
 
       <form className="contact-form" onSubmit={onSubmit}>
@@ -75,16 +76,16 @@ export default function Contact() {
             required
           />
         </div>
-        <button type="submit" className="contact-submit">Send message</button>
+        <button type="submit" className="button">Send message</button>
       </form>
 
-      {message && <p className="form-message">{message}</p>}
+      <p className="form-message" role="status">{message}</p>
 
       <div className="contact-links">
-        <a href="https://linkedin.com/in/samueldesmit" target="_blank" rel="noopener noreferrer" className="contact-link">
+        <a href="https://linkedin.com/in/samueldesmit" target="_blank" rel="noopener noreferrer">
           LinkedIn
         </a>
-        <a href="https://github.com/samueldesmit" target="_blank" rel="noopener noreferrer" className="contact-link">
+        <a href="https://github.com/samueldesmit" target="_blank" rel="noopener noreferrer">
           GitHub
         </a>
       </div>

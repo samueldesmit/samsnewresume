@@ -1,0 +1,3 @@
+// Scroll positions (0 to 1) of the walk through the shop, shared by the camera
+// and the texts on the home page.
+export const WALK = { doorOpens: 0.2, doorOpen: 0.32, firstCard: 0.37, lastCard: 0.8, counter: 0.85, bell: 0.95 }

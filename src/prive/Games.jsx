@@ -9,9 +9,9 @@ const GAMES = [
 
 export default function Games() {
   return (
-    <div className="page-games">
-      <h1 className="page-title">Games</h1>
-      <p className="page-subtitle">Zelfgemaakte spelletjes. Speelbaar in de browser, op de computer en op de tablet.</p>
+    <div className="sheet page-games">
+      <h1 className="title">Games</h1>
+      <p className="lead">Zelfgemaakte spelletjes. Speelbaar in de browser, op de computer en op de tablet.</p>
       <div className="cases-grid">
         {GAMES.map(g => (
           <Link key={g.title} to={g.to} className="case-card">
@@ -19,7 +19,7 @@ export default function Games() {
               <img src={g.img} alt={g.title} loading="lazy" />
             </div>
             <div className="case-info">
-              <h3>{g.title}</h3>
+              <h2>{g.title}</h2>
               <p>{g.desc}</p>
             </div>
           </Link>

@@ -5,7 +5,7 @@ export const SITE = 'https://samueldesmit.com'
 // per visitor.
 export const PAGES = {
   '/': {
-    title: 'Sam de Smit | Shopify developer and consultant',
+    title: 'Sam de Smit | Shopify developer',
     description: 'Sam de Smit is a Shopify developer and consultant from the Netherlands who helps brands build, optimize and scale their online stores.',
   },
   '/about': {
