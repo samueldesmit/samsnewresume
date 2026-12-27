@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import { BASIC, FULL, RACK, START } from './rack'
-import { clamp, createCase, createKnobs, createPicture, INK, LABEL, mesh, nearest, TITLE } from './gear'
+import { clamp, createCase, createKnobs, createPad, createPicture, INK, inside, LABEL, mesh, nearest, TITLE } from './gear'
 
 const W = 0.8
 const H = 0.52
-const CELL = { w: W / 4, h: H / 2 }
+const CELL = { w: W / 5, h: H / 2 }
 const CABLES = ['red', 'ochre', 'blue', 'cream', 'leaf', 'terra']
 const HALF = Math.PI / 2
 
@@ -12,16 +12,16 @@ const HALF = Math.PI / 2
 const knobs = []
 const jacks = []
 RACK.forEach((m, i) => {
-  const cx = ((i % 4) - 1.5) * CELL.w
-  const top = (i < 4 ? 1 : 0) * CELL.h
+  const cx = ((i % 5) - 2) * CELL.w
+  const top = (i < 5 ? 1 : 0) * CELL.h
   m.at = { x: cx, y: top }
   const wide = m.id === 'main'
   m.knobs.forEach(([name, value], k) => {
-    const x = cx + (wide ? -0.052 : m.knobs.length > 1 ? (k - 0.5) * 0.094 : 0)
+    const x = cx + (wide ? -0.044 : m.knobs.length > 1 ? (k - 0.5) * 0.076 : 0)
     knobs.push({ id: `${m.id}.${name}`, name, x, y: top - 0.09, value, stops: name === 'octave' ? 5 : 0 })
   })
   for (const kind of ['in', 'out']) {
-    for (const [name, x, row] of m[`${kind}s`] ?? []) jacks.push({ id: `${m.id}.${name}`, name, kind, x: cx + x * 0.094, y: top - (row ? 0.215 : 0.155) })
+    for (const [name, x, row] of m[`${kind}s`] ?? []) jacks.push({ id: `${m.id}.${name}`, name, kind, x: cx + x * 0.076, y: top - (row ? 0.215 : 0.155) })
   }
 })
 const jackOf = (id) => jacks.find((j) => j.id === id)
@@ -36,13 +36,16 @@ const print = (dials) => (c, X, Y, k) => {
     c.fillStyle = m.colour
     c.fillRect(left, top, CELL.w * k, 0.036 * k)
     c.fillStyle = m.colour === '#f6b63c' ? INK : '#fffaf1'
-    c.font = TITLE(0.02 * k)
+    c.font = TITLE(0.0185 * k)
     c.fillText(m.title.toUpperCase(), X(m.at.x), top + 0.0195 * k)
     c.strokeStyle = INK
     c.lineWidth = 0.0022 * k
     c.strokeRect(left, top, CELL.w * k, CELL.h * k)
   }
   dials.print(c, X, Y, k)
+  c.font = LABEL(0.0115 * k)
+  c.fillStyle = INK
+  for (const m of RACK) if (m.hold !== undefined) c.fillText('hold', X(m.at.x - 0.034), Y(m.at.y - 0.158))
   c.font = LABEL(0.0125 * k)
   for (const j of jacks) {
     const y = Y(j.y - 0.0275)
@@ -76,16 +79,23 @@ export function createSynth(place, paint, song, deck, calm) {
   // Lights: the eight steps, the wobble, and a scope on the speaker.
   const lamp = (x, y) => mesh(new THREE.SphereGeometry(0.0048, 14, 10), new THREE.MeshBasicMaterial({ color: '#8c3b46' }), face, x, y, 0.003)
   const seq = RACK[0].at
-  const lights = Array.from({ length: 8 }, (_, i) => lamp(seq.x + (i - 3.5) * 0.0205, seq.y - 0.158))
+  const lights = Array.from({ length: 8 }, (_, i) => lamp(seq.x + (i - 3.5) * 0.0172, seq.y - 0.158))
   const screen = document.createElement('canvas')
   screen.width = 256
   screen.height = 176
   const pen = screen.getContext('2d')
   const picture = new THREE.CanvasTexture(screen)
   picture.colorSpace = THREE.SRGBColorSpace
-  const main = RACK[7].at
-  mesh(new THREE.BoxGeometry(0.094, 0.068, 0.006), paint('iron'), face, main.x + 0.04, main.y - 0.09, 0.002)
-  mesh(new THREE.PlaneGeometry(0.086, 0.06), new THREE.MeshBasicMaterial({ map: picture }), face, main.x + 0.04, main.y - 0.09, 0.0056)
+  const main = RACK.find((m) => m.id === 'main').at
+  mesh(new THREE.BoxGeometry(0.076, 0.068, 0.006), paint('iron'), face, main.x + 0.036, main.y - 0.09, 0.002)
+  mesh(new THREE.PlaneGeometry(0.068, 0.06), new THREE.MeshBasicMaterial({ map: picture }), face, main.x + 0.036, main.y - 0.09, 0.0056)
+
+  // Envelopes: a hold button and a light that follows the level.
+  const envelopes = RACK.filter((m) => m.hold !== undefined).map((m) => {
+    song.knobs[`${m.id}.hold`] ??= m.hold
+    return { id: m.id, light: lamp(m.at.x + 0.042, m.at.y - 0.158), ...createPad(face, 0.03, 0.017, m.at.x + 0.004, m.at.y - 0.158, paint('cream'), 0.007) }
+  })
+  const [dim, bright] = [new THREE.Color('#4b3a7c'), new THREE.Color('#ffd23c')]
 
   // Cables
   const cables = []
@@ -182,6 +192,13 @@ export function createSynth(place, paint, song, deck, calm) {
       const p = unit.locate(ray, 0.015)
       if (!p) return false
       const j = nearest(jacks, p, 0.034)
+      const button = inside(envelopes, p)
+      if (button) {
+        button.down = 1
+        deck.turn(`${button.id}.hold`, song.knobs[`${button.id}.hold`] ? 0 : 1)
+        hand = {}
+        return true
+      }
       const n = nearest(knobs, p, 0.034)
       if (n && (!j || Math.hypot(n.x - p.x, n.y - p.y) < Math.hypot(j.x - p.x, j.y - p.y))) {
         hand = { knob: n, y, value: song.knobs[n.id] }
@@ -209,7 +226,7 @@ export function createSynth(place, paint, song, deck, calm) {
         if (hover && !fits(hover)) hover = null
         hand.cable.end.set(clamp(p.x, -0.6, 0.6), clamp(p.y, -0.5, 0.5), 0.03)
       }
-      return hover || nearest(knobs, p, 0.03)
+      return hover || inside(envelopes, p) || nearest(knobs, p, 0.03)
     },
     up() {
       if (hand?.cable) {
@@ -226,6 +243,12 @@ export function createSynth(place, paint, song, deck, calm) {
       dials.update(calm ? 1 : 0.3)
       for (const cable of [...cables]) if (cable.moving) drawCable(cable, Math.min(dt, 0.02))
       lights.forEach((l, i) => l.material.color.set(now?.step === i ? (now.on ? '#ffd23c' : '#e2574a') : '#8c3b46'))
+      for (const e of envelopes) {
+        e.down *= 0.82
+        e.body.position.z = -0.004 * e.down
+        e.body.material = paint(song.knobs[`${e.id}.hold`] ? 'red' : 'cream')
+        e.light.material.color.lerpColors(dim, bright, now ? clamp(deck.sound.level(e.id)) : 0)
+      }
       if (!open) return
       for (const j of jacks) {
         const want = hover === j ? 1 : fits(j) ? 0.35 + 0.25 * Math.sin(time * 6) : 0
@@ -253,7 +276,7 @@ export function createSynth(place, paint, song, deck, calm) {
       picture.needsUpdate = true
     },
     where(id) {
-      const j = jackOf(id) ?? knobs.find((n) => n.id === id)
+      const j = jackOf(id) ?? knobs.find((n) => n.id === id) ?? envelopes.find((e) => `${e.id}.hold` === id)
       return j && face.localToWorld(new THREE.Vector3(j.x, j.y, 0.02))
     },
     destroy() {

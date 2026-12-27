@@ -1,4 +1,5 @@
 import { audio } from './ding'
+import { createEnvelope } from './envelope'
 import { CHANCES, LENGTHS } from './song'
 
 const curve = (() => {
@@ -54,13 +55,18 @@ export function createSound(song) {
 
   const filterIn = shaper()
   const low = filter('lowpass', 900, 8)
-  const mod = gain(1800)
+  const mod = gain(2600)
   filterIn.connect(low)
   mod.connect(low.detune)
 
+  // The amp is closed until something opens it; a little smoothing stops clicks.
   const amp = gain(0)
-  const envelope = filter('lowpass', 12, -3)
-  envelope.connect(amp.gain)
+  const level = filter('lowpass', 120, -3)
+  level.connect(amp.gain)
+  const loud = gain(1)
+  amp.connect(loud)
+  const env1 = createEnvelope(ctx)
+  const env2 = createEnvelope(ctx)
 
   const echoIn = gain(1)
   const echoOut = gain(1)
@@ -86,8 +92,8 @@ export function createSound(song) {
   drums.connect(limit)
   speaker.connect(filter('highpass', 30)).connect(duck).connect(limit).connect(scope).connect(master).connect(ctx.destination)
 
-  const outs = { 'seq.note': note, 'seq.gate': gate, 'osc.out': toneOut, 'lfo.out': lfo, 'noise.out': rainOut, 'filter.out': low, 'amp.out': amp, 'echo.out': echoOut }
-  const ins = { 'osc.note': noteIn, 'filter.in': filterIn, 'filter.mod': mod, 'amp.in': amp, 'amp.gate': envelope, 'echo.in': echoIn, 'main.in': speaker }
+  const outs = { 'seq.note': note, 'seq.gate': gate, 'osc.out': toneOut, 'lfo.out': lfo, 'noise.out': rainOut, 'filter.out': low, 'amp.out': loud, 'env1.out': env1.output, 'env2.out': env2.output, 'echo.out': echoOut }
+  const ins = { 'osc.note': noteIn, 'filter.in': filterIn, 'filter.mod': mod, 'amp.in': amp, 'amp.level': level, 'env1.gate': env1.input, 'env2.gate': env2.input, 'echo.in': echoIn, 'main.in': speaker }
 
   const knobs = {
     // The octave knob clicks from C1 to C5, so the synth is never out of tune.
@@ -97,7 +103,12 @@ export function createSound(song) {
     'noise.colour': (v) => set(rain.frequency, between(v, 200, 12000)),
     'filter.open': (v) => set(low.frequency, between(v, 90, 7000)),
     'filter.bite': (v) => set(low.Q, v * 20),
-    'amp.snap': (v) => set(envelope.frequency, between(v, 2.5, 45)),
+    'amp.loud': (v) => set(loud.gain, v * v * 2.8),
+    ...Object.fromEntries([env1, env2].flatMap((env, i) => [
+      [`env${i + 1}.attack`, (v) => env.set('attack', between(v, 0.001, 1.2))],
+      [`env${i + 1}.decay`, (v) => env.set('decay', between(v, 0.03, 3))],
+      [`env${i + 1}.hold`, (v) => env.set('hold', v)],
+    ])),
     'echo.time': (v) => set(delay.delayTime, between(v, 0.04, 0.8)),
     'echo.more': (v) => { set(more.gain, v * 0.8); set(wet.gain, 0.25 + v * 0.6) },
     'drum.volume': (v) => set(drums.gain, v * v * 2),
@@ -227,6 +238,7 @@ export function createSound(song) {
       gate.offset.setValueAtTime(0, ctx.currentTime)
       master.gain.setTargetAtTime(0, ctx.currentTime, 0.08)
     },
+    level: (name) => ({ env1, env2 })[name].level(),
     now: () => played.findLast?.((p) => p.at <= ctx.currentTime),
     look() {
       scope.getByteTimeDomainData(this.wave)
