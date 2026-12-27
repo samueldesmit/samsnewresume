@@ -1,4 +1,4 @@
-import { Color, DoubleSide, MeshBasicMaterial, MeshLambertMaterial, ShaderMaterial } from 'three'
+import { CanvasTexture, Color, DoubleSide, MeshBasicMaterial, MeshLambertMaterial, ShaderMaterial } from 'three'
 
 // Flat paint colours, by the material names in the model.
 const PAINTS = {
@@ -102,12 +102,12 @@ let count = 0
 // One cel painted material: a lit tone, a shadow tone, and the lamps in steps.
 // The alpha channel carries a code for depth, direction and material; the last
 // pass draws ink where that code jumps.
-export function createToon(name, shared, bake, own = {}) {
+export function createToon(name, shared, bake, own = {}, map = null) {
   const brush = BRUSH_OF[name]
   const water = brush === 'wet' || brush === 'paving'
   const metal = name === 'brass' || name === 'steel'
   const pane = name === 'pane'
-  const material = new MeshLambertMaterial({ color: PAINTS[name] ?? '#ffffff', side: DoubleSide, lightMap: bake?.map ?? null, aoMap: bake?.shade ?? null })
+  const material = new MeshLambertMaterial({ color: PAINTS[name] ?? '#ffffff', side: DoubleSide, map, lightMap: bake?.map ?? null, aoMap: bake?.shade ?? null })
   const uniforms = { uId: { value: (++count * 0.381966) % 1 }, uGain: { value: bake?.gain ?? 0 }, uSelf: { value: 0 }, uIndoor: { value: bake?.indoor ? 1 : 0 }, ...own }
   material.userData.uniforms = uniforms
   material.customProgramCacheKey = () => `cel-${brush}-${metal}-${pane}`
@@ -139,7 +139,7 @@ export function createToon(name, shared, bake, own = {}) {
           room *= mix(vec3(0.72, 0.62, 0.82), vec3(1.0), smoothstep(0.25, 0.6, texture2D(aoMap, vAoMapUv).r));
           shade = mix(shade + paint * steps * vec3(0.55, 0.36, 0.12), room, uIndoor);
         #else
-          shade = mix(shade, paint * vec3(0.8, 0.68, 0.72), uIndoor);
+          shade = mix(shade, paint * mix(vec3(0.62, 0.5, 0.72), vec3(1.06, 0.97, 0.84), smoothstep(0.2, 0.26, dot(N, vec3(0.3, 0.74, 0.6)))), uIndoor);
         #endif
         vec3 c = mix(shade, bright, sun);
         ${metal ? /* glsl */ `
@@ -195,18 +195,56 @@ export const createGlass = () =>
     `,
   })
 
-// A photo hanging from the ceiling. It bends a little with the walking speed.
-export function createPhoto(texture) {
+// The name of a shop, set as large as the photo allows.
+function setName(name) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 768
+  const c = canvas.getContext('2d')
+  c.fillStyle = '#fff'
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  const words = name.split(' ')
+  let size = 210
+  let lines
+  do {
+    size -= 6
+    c.font = `900 expanded ${size}px Anybody, sans-serif`
+    lines = words.reduce((all, word) => {
+      const longer = `${all.at(-1)} ${word}`.trim()
+      return c.measureText(longer).width < 900 ? [...all.slice(0, -1), longer] : [...all, word]
+    }, [''])
+  } while (size > 50 && (lines.length * size > 620 || lines.some((l) => c.measureText(l).width > 900)))
+  lines.filter(Boolean).forEach((l, i, all) => c.fillText(l, 512, 384 + (i - (all.length - 1) / 2) * size))
+  const texture = new CanvasTexture(canvas)
+  texture.anisotropy = 8
+  return texture
+}
+
+// A photo hanging from the ceiling. It bends a little with the walking speed,
+// and shows the name of the shop when you point at it.
+export function createPhoto(texture, name) {
   const material = new MeshBasicMaterial({ map: texture, side: DoubleSide, fog: false })
   const bend = { value: 0 }
-  material.userData.bend = bend
+  const hover = { value: 0 }
+  const label = { value: setName(name) }
+  Object.assign(material.userData, { bend, hover, label })
   material.customProgramCacheKey = () => 'shop-photo'
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uBend = bend
-    shader.vertexShader = `uniform float uBend;\n${shader.vertexShader}`.replace(
+    Object.assign(shader.uniforms, { uBend: bend, uHover: hover, tName: label })
+    shader.vertexShader = `uniform float uBend;\nvarying vec2 vCard;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\ntransformed.z += sin(uv.y * 3.14159) * uBend + cos((uv.x - 0.5) * 3.14159) * uBend * 0.5;',
+      '#include <begin_vertex>\nvCard = uv;\ntransformed.z += sin(uv.y * 3.14159) * uBend + cos((uv.x - 0.5) * 3.14159) * uBend * 0.5;',
     )
+    shader.fragmentShader = `uniform float uHover;\nuniform sampler2D tName;\nvarying vec2 vCard;\n${shader.fragmentShader}`.replace('#include <map_fragment>', /* glsl */ `
+      #include <map_fragment>
+      // An ink wash with a scalloped edge rises over the photo.
+      float edge = uHover * 1.1 - 0.05 * (1.0 - abs(sin(vCard.x * 3.14159 * 9.0)));
+      float wash = smoothstep(edge + 0.004, edge - 0.004, vCard.y) * step(0.001, uHover);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.2, 0.16, 0.42) + vec3(0.012, 0.012, 0.07), wash);
+      float word = texture2D(tName, vCard - vec2(0.0, (uHover - 1.0) * 0.12)).a * wash;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.87, 0.77), word);
+    `)
   }
   return material
 }

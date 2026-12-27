@@ -587,6 +587,15 @@ for name, (objs, size, samples) in SETS.items():
         print('BAKED', name, kind, flush=True)
 for l in LAMPS: bpy.data.objects.remove(l)
 
+# The till only throws its shadow: src/shop/synth.js puts the synth in its place.
+import bmesh
+o = groups['inside']
+bm = bmesh.new(); bm.from_mesh(o.data)
+till = [f for f in bm.faces if all(-1.43 < v.x < -.77 and 7.03 < v.y < 7.75 and 1.068 < v.z < 1.8 for v in (o.matrix_world @ w.co for w in f.verts))]
+bmesh.ops.delete(bm, geom=till, context='FACES')
+bm.to_mesh(o.data); bm.free()
+print('TILL', len(till))
+
 print('TRIS', sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in scene.objects if o.type == 'MESH'))
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_texcoords=True, export_image_format='NONE', export_yup=True, export_animations=False)

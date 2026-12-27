@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import SynthPanel from '../components/SynthPanel'
 import { CASES } from '../content'
 import { useShop } from '../shop/context'
 import { WALK } from '../shop/path'
@@ -12,12 +13,14 @@ const stepAt = (p) => {
 }
 
 export default function Home() {
-  const { active, go, ring, pick } = useShop()
+  const { active, go, ring, pick, shop, playing, play } = useShop()
   const [step, setStep] = useState('street')
   // Keeps the last name on the tag while it slides away.
   const [shown, setShown] = useState(0)
   if (active >= 0 && active !== shown) setShown(active)
   const floor = useRef(null)
+  const drag = useRef(null)
+  const [looked, setLooked] = useState(false)
   const current = CASES[shown]
 
   useEffect(() => {
@@ -34,20 +37,70 @@ export default function Home() {
     ring()
     setTimeout(() => go('/contact'), 420)
   }
-  const onClick = (event) => {
-    const hit = pick(event.clientX, event.clientY)
-    if (hit === 'bell') ringBell()
-    else if (CASES[hit]?.url) window.open(CASES[hit].url, '_blank', 'noopener')
+  // Leave the synth when the page goes away.
+  useEffect(() => () => play(false), [play])
+
+  // Arrow keys look around too.
+  useEffect(() => {
+    if (playing) return
+    const onKey = (event) => {
+      const way = { ArrowLeft: 1, ArrowRight: -1 }[event.key]
+      if (!way || event.metaKey || event.altKey || event.ctrlKey) return
+      shop.current?.turn(way * window.innerHeight * 0.3, 0)
+      shop.current?.letGo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [playing, shop])
+
+  const onDown = (event) => {
+    if (event.button || event.target !== floor.current) return
+    const { clientX: x, clientY: y } = event
+    drag.current = { x, y, startX: x, startY: y, speed: 0, moved: false, held: playing && shop.current?.synth.down(x, y) }
+    if (drag.current.held) floor.current.setPointerCapture(event.pointerId)
   }
   const onMove = (event) => {
-    if (event.pointerType === 'touch') return
-    const hit = pick(event.clientX, event.clientY)
-    floor.current.style.cursor = hit === 'bell' || CASES[hit]?.url ? 'pointer' : ''
+    const { clientX: x, clientY: y } = event
+    const d = drag.current
+    if (playing) {
+      const over = shop.current?.synth.move(x, y)
+      floor.current.style.cursor = d?.held ? 'grabbing' : over ? 'grab' : ''
+      return
+    }
+    if (!d) {
+      if (event.pointerType === 'touch') return
+      const hit = event.target === floor.current ? pick(x, y) : null
+      floor.current.style.cursor = hit === 'bell' || hit === 'synth' || CASES[hit]?.url ? 'pointer' : 'grab'
+      return
+    }
+    if (!d.moved && Math.hypot(x - d.startX, y - d.startY) > 6) {
+      d.moved = true
+      floor.current.setPointerCapture(event.pointerId)
+      floor.current.style.cursor = 'grabbing'
+      if (step !== 'street') setLooked(true)
+    }
+    if (d.moved) {
+      shop.current?.turn(x - d.x, event.pointerType === 'touch' ? 0 : y - d.y)
+      d.speed = d.speed * 0.6 + (x - d.x) * 0.4
+    }
+    Object.assign(d, { x, y })
   }
-  const panel = (name) => `panel panel-${name}${step === name ? ' is-shown' : ''}`
+  const onUp = (event) => {
+    const d = drag.current
+    drag.current = null
+    if (!d) return
+    if (playing) return shop.current?.synth.up()
+    if (d.moved) return shop.current?.letGo(event.type === 'pointerup' ? d.speed : 0)
+    if (event.type !== 'pointerup') return
+    const hit = pick(event.clientX, event.clientY)
+    if (hit === 'bell') ringBell()
+    else if (hit === 'synth') play(true)
+    else if (CASES[hit]?.url) window.open(CASES[hit].url, '_blank', 'noopener')
+  }
+  const panel = (name) => `panel panel-${name}${step === name && !playing ? ' is-shown' : ''}`
 
   return (
-    <div className="walk" ref={floor} onClick={onClick} onPointerMove={onMove}>
+    <div className="walk" ref={floor} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       <h1 className="sr-only">Sam de Smit, Shopify developer</h1>
 
       <div className={panel('street')}>
@@ -56,7 +109,7 @@ export default function Home() {
         <p className="hint">It’s wet out. Scroll to come in</p>
       </div>
 
-      <div className={`tag${step === 'walk' && active >= 0 ? ' is-shown' : ''}`}>
+      <div className={`tag${step === 'walk' && active >= 0 && !playing ? ' is-shown' : ''}`}>
         <span className="tag-number">{String(shown + 1).padStart(2, '0')}</span>
         <span className="tag-name" key={current.title}>{current.title}</span>
         {current.url && <a href={current.url} target="_blank" rel="noopener noreferrer">Visit</a>}
@@ -66,11 +119,16 @@ export default function Home() {
         <p className="line"><span>Hey, I’m Sam.</span></p>
         <p className="panel-text">Senior Shopify developer and forward deployed engineer at Strix NL.</p>
         <Link className="button" to="/about">More about me</Link>
+        <button type="button" className="button button-lamp" onClick={() => play(true)}>Play the synth</button>
       </div>
+
+      <p className={`look${step === 'walk' && !looked && !playing ? ' is-shown' : ''}`}>Drag to look around</p>
+
+      {playing && <SynthPanel />}
 
       <div className={panel('bell')}>
         <p className="line"><span>Ring for service</span></p>
-        <button type="button" className="button" onClick={(e) => { e.stopPropagation(); ringBell() }}>Ring the bell</button>
+        <button type="button" className="button" onClick={ringBell}>Ring the bell</button>
       </div>
     </div>
   )

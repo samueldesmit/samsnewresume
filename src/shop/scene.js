@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { FilmShader } from './film'
 import { createGlass, createGlow, createPhoto, createSky, createToon } from './materials'
 import { WALK } from './path'
+import { createSynth } from './synth'
 
 // Model coordinates are Blender's: x to the right, y into the shop, z up.
 const at = (x, y, z) => new THREE.Vector3(x, z, -y)
@@ -29,7 +30,7 @@ const STREET = [
   { p: 0.29, pos: at(0, -2.7, 1.6), look: at(0, 1, 1.75) },
   { p: WALK.firstCard, pos: at(0, 0.8, 1.6), look: at(0, 5, 1.62) },
   { p: WALK.lastCard, pos: at(0, 4.35, 1.6), look: at(0, 8.4, 1.5) },
-  { p: 0.88, pos: at(0.1, 5.35, 1.66), look: at(-0.45, 9, 1.5) },
+  { p: 0.88, pos: at(-0.1, 5.3, 1.66), look: at(-0.95, 9, 1.12) },
   { p: 1, pos: at(0.3, 6.1, 1.5), look: at(-0.12, 7.1, 1.12) },
 ]
 
@@ -64,6 +65,11 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     Promise.all(BAKES.flatMap((n) => ['light', 'shade'].map((kind) => textures.loadAsync(`/media/light/${n}-${kind}.avif`).then(step)))),
     textures.loadAsync('/media/sky.avif').then(step),
     ...cases.map((c) => textures.loadAsync(c.img).then(step)),
+  ])
+  // Names and the synth are printed in the fonts of the site.
+  await Promise.race([
+    Promise.all(['900 expanded 80px Anybody', '700 20px "Schibsted Grotesk"'].map((f) => document.fonts.load(f))).catch(() => {}),
+    new Promise((done) => setTimeout(done, 2500)),
   ])
 
   // Every part gets its own cel paint; the lamp light was baked in Blender.
@@ -112,6 +118,27 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   })
   scene.add(root)
 
+  // The other side of the street: the same houses, seen when you look back.
+  const across = (x, z) => {
+    for (const o of root.children.filter((c) => /^far/.test(c.name))) {
+      const copy = o.clone()
+      copy.traverse((m) => (m.castShadow = m.receiveShadow = false))
+      const turn = new THREE.Group()
+      turn.add(copy)
+      turn.position.set(x, 0, z)
+      turn.rotation.y = Math.PI
+      scene.add(turn)
+    }
+  }
+  across(0, 27)
+  across(-10.1, 27.3)
+
+  // The synth on the counter
+  const synth = createSynth(shared, calm)
+  synth.group.position.copy(at(-1.1, 7.3, 1.066))
+  scene.add(synth.group)
+  const synthBox = new THREE.Box3().setFromObject(synth.group)
+
   // Moving parts get a pivot of their own.
   const box = new THREE.Box3()
   const pivot = (object, place) => {
@@ -159,7 +186,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     texture.repeat.set(Math.min(1, 1 / ratio), Math.min(1, ratio))
     texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2)
     const group = new THREE.Group()
-    const mesh = new THREE.Mesh(cardGeometry, createPhoto(texture))
+    const mesh = new THREE.Mesh(cardGeometry, createPhoto(texture, cases[i].title))
     group.add(mesh)
     for (const x of [-0.4, 0.4]) {
       const cord = new THREE.Mesh(cordGeometry, cordMaterial)
@@ -204,9 +231,13 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   const below = new THREE.PerspectiveCamera()
   shared.tMirror.value = puddles.texture
 
-  const state = { view: '/', scroll: 0, speed: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0 }
+  const state = { view: '/', scroll: 0, speed: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, dragging: false, focus: 0, touring: false }
   const pos = new THREE.Vector3()
   const look = new THREE.Vector3()
+  const near = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
+  const UP = new THREE.Vector3(0, 1, 0)
+  const turned = new THREE.Quaternion()
+  const facing = new THREE.Vector3()
 
   function resize() {
     const w = window.innerWidth
@@ -260,19 +291,39 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       pos.x *= 1 - state.portrait * 0.8
       look.x += far * state.portrait * 2.7
       look.y -= far * state.portrait * 0.6
+      // On a phone the synth and the bell do not fit side by side.
+      look.x -= state.portrait * 0.75 * range(s, 0.82, 0.88) * range(s, 0.95, 0.89)
     }
     if (!view) pos.x += Math.sin(range(state.scroll, WALK.firstCard, WALK.lastCard) * Math.PI * 8) * 0.05
+    if (state.focus > 0) {
+      synth.view(camera, near.pos, near.look)
+      pos.lerp(near.pos, state.focus)
+      look.lerp(near.look, state.focus)
+    }
     // The camera leans a little with the mouse, less when something is close.
-    const lean = clamp(pos.distanceTo(look) / 9, 0.05, 1)
+    const lean = clamp(pos.distanceTo(look) / 9, 0.05, 1) * (1 - state.focus)
     camera.position.set(pos.x + state.px * 0.7 * lean, pos.y + state.py * 0.3 * lean, pos.z)
     camera.lookAt(look)
+    camera.quaternion.premultiply(turned.setFromAxisAngle(UP, state.yaw * (1 - state.focus)))
+    camera.rotateX(state.pitch * (1 - state.focus))
   }
 
   const ray = new THREE.Raycaster()
   const sphere = new THREE.Sphere()
+  const mouse = new THREE.Vector2()
+  const aim = (x, y) => {
+    ray.setFromCamera(mouse.set((x / window.innerWidth) * 2 - 1, 1 - (y / window.innerHeight) * 2), camera)
+    return ray.ray
+  }
   const touched = (group, grow = 1) => {
     sphere.set(group.position, group.userData.radius * grow)
     return ray.ray.intersectsSphere(sphere)
+  }
+
+  // The photo under the pointer, unless the counter or a wall is in front.
+  const pointedCard = () => {
+    const hit = ray.intersectObjects(cards.filter((c) => c.group.visible).map((c) => c.mesh), false)[0]
+    return hit && hit.distance < 3 ? cards.findIndex((c) => c.mesh === hit.object) : -1
   }
 
   function update(dt) {
@@ -280,6 +331,11 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     state.px += (state.pointer.x - state.px) * k
     state.py += (state.pointer.y - state.py) * k
     state.speed *= Math.exp(-dt * 6)
+    // Looking around: free inside, about half a turn on the street.
+    if (pos.z > 0) state.toYaw = clamp(state.toYaw, -1.5, 1.5)
+    const glide = calm ? 1 : 1 - Math.exp(-dt * (state.dragging ? 16 : 5))
+    state.yaw += (state.toYaw - state.yaw) * glide
+    state.pitch += (state.toPitch - state.pitch) * glide
     place()
 
     const view = VIEWS[state.view]
@@ -298,7 +354,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       l.position.z = l.userData.home.z - l.userData.push * 0.1
     }
     let nearest = null
-    for (const it of items) {
+    if (!state.dragging && !state.touring) for (const it of items) {
       if (!touched(it, 0.8)) continue
       const d = it.userData.home.distanceToSquared(camera.position)
       if (d < 36 && (!nearest || d < nearest.d)) nearest = { it, d }
@@ -312,22 +368,30 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
 
     let active = -1
     let best = 9
-    const showCards = !view
+    const showCards = !view && state.focus < 0.5
+    const pointed = showCards && !state.dragging && state.mouse ? pointedCard() : -1
     cards.forEach((c, i) => {
       const ahead = camera.position.z - c.group.position.z
-      c.group.visible = showCards && ahead > 0.12
+      c.group.visible = showCards
       if (!c.group.visible) return
       // Each photo hangs near the middle, turns to you and swings out of the way.
       const aside = ease(range(ahead, 0.92, 0.3))
       const facing = ease(range(ahead, 1.9, 1.05))
+      // Once you are past, it turns around for when you look back.
+      const past = ease(range(ahead, 0.02, -0.5))
       c.group.position.copy(at(c.side * (state.spread + aside * 0.52 + (1 - facing) * 0.16), c.y, 1.62 + (c.side > 0 ? 0.03 : -0.02)))
-      c.group.rotation.y = -c.side * (0.1 + (1 - facing) * 0.3 + aside * 0.7)
+      c.group.rotation.y = -c.side * (0.1 + (1 - facing) * 0.3 + aside * 0.7 * (1 - past) + past * (Math.PI - 0.2))
       c.group.rotation.x = clamp(state.speed * 0.5, -0.5, 0.5) * (0.7 + (i % 3) * 0.2)
       c.mesh.material.userData.bend.value = clamp(state.speed * 0.25, -0.18, 0.18)
+      const h = c.mesh.material.userData.hover
+      h.value += ((pointed === i ? 1 : 0) - h.value) * (calm ? 1 : 1 - Math.exp(-dt * 9))
       const d = Math.abs(ahead - 1.05)
       if (ahead > 0.5 && d < best) [best, active] = [d, i]
     })
     if (view || state.scroll < WALK.doorOpen + 0.02 || state.scroll > WALK.lastCard + 0.02) active = -1
+    synth.update(dt, state.time)
+    // No name tag while you look the other way.
+    if (state.touring || Math.cos(state.yaw) < 0.8) active = -1
     if (active !== state.active) {
       state.active = active
       onActive?.(active)
@@ -340,11 +404,12 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   const showStreet = (on) => streets.forEach((o) => (o.visible = on))
 
   function render() {
-    if (camera.position.z > 0.4) {
+    camera.getWorldDirection(facing)
+    if (camera.position.z > 0.4 || facing.z > 0.1) {
       below.copy(camera, false)
       below.position.y = -camera.position.y
       below.up.set(0, 1, 0)
-      below.lookAt(look.x, -look.y, look.z)
+      below.lookAt(below.position.x + facing.x, below.position.y - facing.y, below.position.z + facing.z)
       showStreet(false)
       renderer.setRenderTarget(puddles)
       renderer.clear()
@@ -379,7 +444,8 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   }
 
   const onPointer = (e) => {
-    if (e.pointerType === 'touch') return
+    state.mouse = e.pointerType !== 'touch'
+    if (!state.mouse) return
     state.pointer.set((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2)
   }
   window.addEventListener('pointermove', onPointer, { passive: true })
@@ -398,8 +464,14 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     setView(path) {
       state.view = path === '/' || VIEWS[path] ? path : '/closed'
       state.drawn = false
+      state.yaw = state.pitch = state.toYaw = state.toPitch = 0
     },
     setScroll(p) {
+      // Walking on turns you back to the way ahead.
+      if (Math.abs(p - state.scroll) > 0.0004 && !state.dragging) {
+        state.toYaw = Math.round(state.toYaw / (Math.PI * 2)) * Math.PI * 2
+        state.toPitch = 0
+      }
       state.speed += (p - state.scroll) * 14
       state.scroll = p
     },
@@ -424,12 +496,47 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
         .to(bell.scale, { y: 0.9, duration: 0.07, ease: 'power2.out' })
         .to(bell.scale, { y: 1, duration: 0.3, ease: 'power2.out' })
     },
-    // What is under a click: 'bell', the index of a photo, or null.
+    // Drag to look around, in pixels.
+    turn(dx, dy) {
+      state.dragging = true
+      const reach = camera.fov / 42 / window.innerHeight
+      state.toYaw += dx * reach * 1.3
+      state.toPitch = clamp(state.toPitch + dy * reach * 0.8, -0.7, 0.7)
+    },
+    letGo(vx = 0) {
+      state.dragging = false
+      state.toYaw += clamp((vx / window.innerHeight) * 9, -0.7, 0.7)
+    },
+    // Walk up to the synth, or step back.
+    play(on) {
+      state.touring = on
+      gsap.to(state, { focus: on ? 1 : 0, duration: calm ? 0 : 1.3, ease: 'power3.inOut', overwrite: 'auto' })
+      if (on) {
+        state.toPitch = 0
+        state.toYaw = Math.round(state.toYaw / (Math.PI * 2)) * Math.PI * 2
+        synth.start()
+      } else synth.stop()
+    },
+    synth: {
+      fill: synth.fill,
+      clear: synth.clear,
+      listen: synth.listen,
+      level: synth.level,
+      up: synth.up,
+      down: (x, y) => synth.down(aim(x, y), y),
+      move: (x, y) => synth.move(aim(x, y), y),
+      where(id) {
+        const p = synth.where(id).project(camera)
+        return [((p.x + 1) / 2) * window.innerWidth, ((1 - p.y) / 2) * window.innerHeight]
+      },
+    },
+    // What is under a click: 'bell', 'synth', the index of a photo, or null.
     pick(clientX, clientY) {
-      ray.setFromCamera(new THREE.Vector2((clientX / window.innerWidth) * 2 - 1, 1 - (clientY / window.innerHeight) * 2), camera)
+      aim(clientX, clientY)
       if (camera.position.distanceTo(bell.position) < 2.4 && touched(bell)) return 'bell'
-      const hit = ray.intersectObjects(cards.filter((c) => c.group.visible).map((c) => c.mesh), false)[0]
-      return hit && hit.distance < 3 ? cards.findIndex((c) => c.mesh === hit.object) : null
+      const card = pointedCard()
+      if (card >= 0) return card
+      return camera.position.distanceTo(synth.group.position) < 4.5 && ray.ray.intersectsBox(synthBox) ? 'synth' : null
     },
     resize,
     destroy() {
@@ -440,6 +547,8 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
         o.geometry?.dispose()
         o.material?.dispose?.()
       })
+      synth.destroy()
+      cards.forEach((c) => c.mesh.material.userData.label.value.dispose())
       photos.forEach((t) => t.dispose())
       composer.dispose()
       bloom.dispose()

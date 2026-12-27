@@ -25,6 +25,7 @@ export default function Layout() {
   const where = useRef(path)
   const busy = useRef(true)
   const [active, setActive] = useState(-1)
+  const [playing, setPlaying] = useState(false)
   const [failed, setFailed] = useState(false)
 
   // Smooth scrolling
@@ -142,7 +143,16 @@ export default function Layout() {
     shop.current?.ring()
   }, [])
   const pick = useCallback((x, y) => shop.current?.pick(x, y) ?? null, [])
-  const value = useMemo(() => ({ active, go, ring, pick }), [active, go, ring, pick])
+  // Playing the synth holds the page still.
+  const play = useCallback((on) => {
+    if (on && !shop.current) return
+    shop.current?.play(on)
+    setPlaying(on)
+    document.documentElement.classList.toggle('is-playing', on)
+    if (on) lenis.current?.stop()
+    else lenis.current?.start()
+  }, [])
+  const value = useMemo(() => ({ active, go, ring, pick, shop, playing, play }), [active, go, ring, pick, playing, play])
 
   const place = path === '/' ? 'home' : path === '/contact' ? 'contact' : 'page'
 
