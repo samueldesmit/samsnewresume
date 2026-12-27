@@ -6,7 +6,7 @@ const EXPERIENCE = [
   { company: 'surf&turf', role: 'Shopify developer', desc: 'Custom Shopify themes and tailor-made storefront features, for brands such as Idyl and Gray Label.' },
 ]
 
-const EXPERTISE = ['Forward deployed engineering', 'Prototypes and demo stores', 'Custom themes', 'Checkout extensions', 'Shopify Functions', 'Migrations to Shopify', 'B2B', 'International stores', 'Bundles and promotions', 'Integrations', 'Workflow automation', 'AI-assisted development']
+const EXPERTISE = ['Forward deployed engineering', 'Rapid prototyping', 'Custom themes', 'Checkout extensions', 'Shopify Functions', 'Migrations to Shopify', 'B2B', 'International stores', 'Bundles and promotions', 'Integrations', 'Workflow automation', 'AI-assisted development']
 
 const TOOLKIT = ['Shopify Plus', 'Liquid', 'Shopify CLI', 'Shopify Flow', 'GraphQL', 'Matrixify', 'Javascript', 'React', 'Tailwind', 'HTML', 'CSS / Sass', 'Git', 'Claude Code', 'Cursor', 'MCP', 'N8N', 'Make.com', 'Klaviyo', 'Figma']
 
