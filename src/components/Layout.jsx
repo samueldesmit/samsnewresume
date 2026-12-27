@@ -1,24 +1,28 @@
 import { useEffect } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
+import Footer from './Footer'
 import Nav from './Nav'
-import NetworkCanvas from './NetworkCanvas'
 import { getPage } from '../seo'
 
 export default function Layout() {
   const { pathname } = useLocation()
-  const isHome = pathname === '/'
+  const navigation = useNavigationType()
 
   useEffect(() => {
     document.title = getPage(pathname).title
-  }, [pathname])
+    if (navigation !== 'POP') window.scrollTo(0, 0)
+  }, [pathname, navigation])
+
+  const showFooter = pathname !== '/contact' && !pathname.startsWith('/prive')
 
   return (
     <div className="app">
-      <NetworkCanvas dimmed={!isHome} />
+      <a className="skip" href="#content">Skip to content</a>
       <Nav />
-      <main className="page-content">
+      <main id="content">
         <Outlet />
       </main>
+      {showFooter && <Footer />}
     </div>
   )
 }

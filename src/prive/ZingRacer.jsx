@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 
 export default function ZingRacer() {
   return (
-    <div className="page-zingracer">
+    <div className="page page-zingracer">
       <Link to="/prive/games" className="game-back">&larr; Alle games</Link>
       <h1 className="page-title">ZingRacer</h1>
       <p className="zingracer-intro">

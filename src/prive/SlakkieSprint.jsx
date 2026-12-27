@@ -6,7 +6,7 @@ import cover from './game-slakkie-sprint.jpg'
 // op telefoon en tablet open je hem los op het hele scherm.
 export default function SlakkieSprint() {
   return (
-    <div className="page-game">
+    <div className="page page-game">
       <Link to="/prive/games" className="game-back">&larr; Alle games</Link>
       <h1 className="page-title">Slakkie Sprint</h1>
       <p className="game-intro game-intro-desktop">
