@@ -28,4 +28,5 @@ export const START = [
   ['seq.gate', 'env1.gate'], ['seq.gate', 'env2.gate'], ['env1.out', 'filter.mod'], ['env2.out', 'amp.level'],
 ]
 export const BASIC = [...START, ['amp.out', 'main.in']]
-export const FULL = [...START, ['lfo.out', 'osc.fm'], ['amp.out', 'echo.in'], ['echo.out', 'main.in']]
+// Nothing moves the pitch here: vibrato is only there if you patch it yourself.
+export const FULL = [...START, ['amp.out', 'echo.in'], ['echo.out', 'main.in']]
