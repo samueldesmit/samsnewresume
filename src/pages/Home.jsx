@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SynthPanel from '../components/SynthPanel'
-import { MACHINES, ROOMY } from '../shop/path'
 import { CASES } from '../content'
 import { useShop } from '../shop/context'
-import { WALK } from '../shop/path'
+import { MACHINES, ROOMY, WALK } from '../shop/path'
 
 const stepAt = (p) => {
   if (p < 0.13) return 'street'
   if (p >= WALK.bell) return 'bell'
-  if (p >= WALK.lastCard + 0.02 && p < WALK.bell - 0.01) return 'sam'
+  if (p >= WALK.right[1] + 0.02 && p < WALK.bell - 0.01) return 'sam'
   return p > WALK.doorOpen ? 'walk' : ''
 }
 
@@ -54,6 +53,38 @@ export default function Home() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  }, [playing, shop])
+
+  // And W, A, S and D walk. By place on the keyboard, so it works on any layout.
+  useEffect(() => {
+    if (playing) return
+    const down = new Set()
+    const tell = () => {
+      const is = (key) => (down.has(key) ? 1 : 0)
+      shop.current?.walk(is('KeyW') - is('KeyS'), is('KeyD') - is('KeyA'))
+    }
+    const onKey = (event) => {
+      if (!['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)) return
+      if (event.type === 'keyup') down.delete(event.code)
+      else if (event.metaKey || event.altKey || event.ctrlKey) return
+      else {
+        down.add(event.code)
+        setLooked(true)
+      }
+      tell()
+    }
+    const onBlur = () => {
+      down.clear()
+      tell()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKey)
+      window.removeEventListener('blur', onBlur)
+    }
   }, [playing, shop])
 
   const onDown = (event) => {
@@ -125,7 +156,7 @@ export default function Home() {
         <button type="button" className="button button-lamp" onClick={() => makeMusic('synth')}>Play some music</button>
       </div>
 
-      <p className={`look${step === 'walk' && !looked && !playing ? ' is-shown' : ''}`}>Drag to look around</p>
+      <p className={`look${step === 'walk' && active < 0 && !looked && !playing ? ' is-shown' : ''}`}>Drag to look around<span className="look-keys">, W A S D to walk</span></p>
 
       {playing && <SynthPanel />}
 

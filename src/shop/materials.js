@@ -221,20 +221,18 @@ function setName(name) {
   return texture
 }
 
-// A photo hanging from the ceiling. It bends a little with the walking speed,
-// and shows the name of the shop when you point at it.
+// A photo on a shelf. It shows the name of the shop when you point at it.
 export function createPhoto(texture, name) {
-  const material = new MeshBasicMaterial({ map: texture, side: DoubleSide, fog: false })
-  const bend = { value: 0 }
+  const material = new MeshBasicMaterial({ map: texture, fog: false })
   const hover = { value: 0 }
   const label = { value: setName(name) }
-  Object.assign(material.userData, { bend, hover, label })
+  Object.assign(material.userData, { hover, label })
   material.customProgramCacheKey = () => 'shop-photo'
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uBend: bend, uHover: hover, tName: label })
-    shader.vertexShader = `uniform float uBend;\nvarying vec2 vCard;\n${shader.vertexShader}`.replace(
+    Object.assign(shader.uniforms, { uHover: hover, tName: label })
+    shader.vertexShader = `varying vec2 vCard;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\nvCard = uv;\ntransformed.z += sin(uv.y * 3.14159) * uBend + cos((uv.x - 0.5) * 3.14159) * uBend * 0.5;',
+      '#include <begin_vertex>\nvCard = uv;',
     )
     shader.fragmentShader = `uniform float uHover;\nuniform sampler2D tName;\nvarying vec2 vCard;\n${shader.fragmentShader}`.replace('#include <map_fragment>', /* glsl */ `
       #include <map_fragment>

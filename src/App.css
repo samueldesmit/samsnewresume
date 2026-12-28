@@ -125,7 +125,7 @@ main {
 
 /* ── Home: the walk ── */
 .walk {
-  height: 1150vh;
+  height: 1300vh;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -153,6 +153,11 @@ main {
   transform: translate(-50%, 0);
   clip-path: inset(0 50%);
   transition: clip-path 0.5s var(--out);
+}
+@media (hover: none) {
+  .look-keys {
+    display: none;
+  }
 }
 .look.is-shown {
   clip-path: inset(0);

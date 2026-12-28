@@ -42,6 +42,13 @@ export default function Layout() {
     }
   }, [])
 
+  // The page scrolls along when you walk through the shop with the keys.
+  const follow = useCallback((p) => {
+    const y = p * (document.documentElement.scrollHeight - window.innerHeight)
+    if (lenis.current) lenis.current.scrollTo(y, { immediate: true, force: true })
+    else window.scrollTo(0, y)
+  }, [])
+
   // Load the shop. The home page waits for it, other pages open right away.
   useEffect(() => {
     let cancelled = false
@@ -52,7 +59,7 @@ export default function Layout() {
     const load = start.startsWith('/prive')
       ? Promise.resolve(null)
       : import('../shop/scene')
-          .then(({ createShop }) => createShop({ canvas: canvas.current, cases: CASES, onProgress: (v) => !cancelled && count(v), onActive: setActive }))
+          .then(({ createShop }) => createShop({ canvas: canvas.current, cases: CASES, onProgress: (v) => !cancelled && count(v), onActive: setActive, onWalk: follow }))
           .then((instance) => {
             if (cancelled) return instance.destroy()
             shop.current = instance
@@ -82,7 +89,7 @@ export default function Layout() {
       shop.current?.destroy()
       shop.current = null
     }
-  }, [])
+  }, [follow])
 
   // Walk with the scroll position, and rest when the shop is out of sight.
   useEffect(() => {

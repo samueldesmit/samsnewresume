@@ -21,15 +21,28 @@ const LAMP = new THREE.Color('#ffd68a')
 // How strong the baked lamp light (models/light.py) counts in each part.
 const GAIN = { inside: 4.2, outside: 1.6, ground: 6 }
 const BAKES = ['inside', 'outside', 'ground']
-const FIRST_CARD = 2.3
-const CARD_GAP = 0.2
+// The photos stand on the shelves, two by two between the uprights: eight on
+// the left near the door, eight on the right near the counter. Heights are the
+// tops of the two middle shelves; you read them down, up, down, up.
+const PHOTO = { w: 0.72, h: 0.54, x: 4.06 }
+const BAYS = [[-1, 2.017], [-1, 3.85], [1, 3.85], [1, 5.683]]
+const PLACES = BAYS.flatMap(([side, y]) => [[-0.42, 1], [-0.42, 0], [0.42, 0], [0.42, 1]].map(([dy, top]) => ({ side, y: y + dy, z: (top ? 1.676 : 1.026) + PHOTO.h / 2 + 0.015 })))
+
+// Where you can walk with the keys: x and z from, x and z to.
+const FLOOR = [[-3.4, -6.3, 3.4, -1.4], [-0.5, -1.6, 0.5, 1.4], [-4.4, 1.25, 4.4, 18.5]]
 
 const STREET = [
   { p: 0, pos: at(1.2, -18, 1.75), look: at(-3, 0, 4.7) },
   { p: 0.15, pos: at(0.4, -8.2, 1.6), look: at(0, 0, 2.75) },
   { p: 0.29, pos: at(0, -2.7, 1.6), look: at(0, 1, 1.75) },
-  { p: WALK.firstCard, pos: at(0, 0.8, 1.6), look: at(0, 5, 1.62) },
-  { p: WALK.lastCard, pos: at(0, 4.35, 1.6), look: at(0, 8.4, 1.5) },
+  { p: 0.345, pos: at(-0.5, 0.7, 1.6), look: at(-3, 3.4, 1.6) },
+  { p: WALK.left[0], pos: at(-1.8, 1.6, 1.6), look: at(-4, 1.95, 1.6) },
+  { p: 0.47, pos: at(-1.9, 2.65, 1.6), look: at(-4, 2.95, 1.6) },
+  { p: WALK.left[1], pos: at(-1.8, 3.9, 1.6), look: at(-4, 4.3, 1.6) },
+  { p: 0.605, pos: at(0, 3.7, 1.6), look: at(0.5, 8.5, 1.45) },
+  { p: WALK.right[0], pos: at(1.8, 3.15, 1.6), look: at(4, 3.5, 1.6) },
+  { p: 0.735, pos: at(1.9, 4.35, 1.6), look: at(4, 4.75, 1.6) },
+  { p: WALK.right[1], pos: at(1.75, 5.25, 1.6), look: at(4, 5.6, 1.6) },
   { p: 0.88, pos: at(-0.1, 5.3, 1.66), look: at(-0.95, 9, 1.12) },
   { p: 1, pos: at(0.3, 6.1, 1.5), look: at(-0.12, 7.1, 1.12) },
 ]
@@ -42,7 +55,7 @@ const VIEWS = {
   '/closed': { pos: at(0.35, -2.3, 1.75), look: at(0, 0, 1.75), closed: true },
 }
 
-export async function createShop({ canvas, cases, onProgress, onActive }) {
+export async function createShop({ canvas, cases, onProgress, onActive, onWalk }) {
   const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
@@ -163,6 +176,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     group.userData.push = 0
     return group
   })
+  const covered = ({ x, y, z }) => Math.abs(x) > 3.9 && y > 1 && y < 2.25 && BAYS.some(([side, by]) => side === Math.sign(x) && Math.abs(by + z) < 0.92)
   const items = named(/^item/).map((o) => {
     const group = pivot(o, centre)
     group.userData.t = 0
@@ -170,12 +184,17 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     const { x, z } = group.position
     group.userData.out = z > -1 ? new THREE.Vector3(0, 0.05, 0) : new THREE.Vector3(-Math.sign(x) * 0.17, 0.03, 0)
     return group
+  }).filter((group) => {
+    // The pottery makes room for the photos.
+    group.visible = !covered(group.position)
+    return group.visible
   })
 
   // Photos
-  const cardGeometry = new THREE.PlaneGeometry(1, 0.75, 12, 12)
-  const cordGeometry = new THREE.BoxGeometry(0.006, 1, 0.006).translate(0, 0.5, 0)
-  const cordMaterial = createToon('iron', shared, null, { uIndoor: { value: 1 } })
+  const cardGeometry = new THREE.PlaneGeometry(PHOTO.w, PHOTO.h)
+  const frameGeometry = new THREE.BoxGeometry(PHOTO.w + 0.036, PHOTO.h + 0.034, 0.024)
+  // A red frame for the photo you are at, like the button next to its name.
+  const [plain, chosen] = ['cream', 'red'].map((name) => createToon(name, shared, null, { uIndoor: { value: 1 } }))
   const cards = photos.map((texture, i) => {
     texture.colorSpace = THREE.SRGBColorSpace
     texture.anisotropy = 8
@@ -183,17 +202,16 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     const ratio = texture.image.width / texture.image.height / (4 / 3)
     texture.repeat.set(Math.min(1, 1 / ratio), Math.min(1, ratio))
     texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) / 2)
+    const { side, y, z } = PLACES[i]
     const group = new THREE.Group()
+    group.position.copy(at(side * PHOTO.x, y, z))
+    group.rotation.set(-0.05, -side * Math.PI / 2, 0, 'YXZ')
     const mesh = new THREE.Mesh(cardGeometry, createPhoto(texture, cases[i].title))
-    group.add(mesh)
-    for (const x of [-0.4, 0.4]) {
-      const cord = new THREE.Mesh(cordGeometry, cordMaterial)
-      cord.position.set(x, 0.37, 0)
-      cord.scale.y = 3
-      group.add(cord)
-    }
+    mesh.position.z = 0.0135
+    const frame = new THREE.Mesh(frameGeometry, plain)
+    group.add(frame, mesh)
     scene.add(group)
-    return { group, mesh, side: i % 2 ? 1 : -1, y: FIRST_CARD + i * CARD_GAP }
+    return { group, mesh, frame, side, t: 0 }
   })
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 24), createSky(shared))
@@ -229,13 +247,17 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
   const below = new THREE.PerspectiveCamera()
   shared.tMirror.value = puddles.texture
 
-  const state = { view: '/', scroll: 0, speed: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, dragging: false, focus: 0, touring: false }
+  const state = { view: '/', scroll: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, dragging: false, focus: 0, touring: false, gaze: 0 }
+  // Walking around with the keys. `w` is how much of the camera it has.
+  const roam = { on: false, w: 0, pos: new THREE.Vector3(), yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, keys: [0, 0], speed: new THREE.Vector2(), synced: 0 }
   const pos = new THREE.Vector3()
   const look = new THREE.Vector3()
   const near = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
   const UP = new THREE.Vector3(0, 1, 0)
   const turned = new THREE.Quaternion()
+  const tilt = new THREE.Euler(0, 0, 0, 'YXZ')
   const facing = new THREE.Vector3()
+  const to = new THREE.Vector3()
 
   function resize() {
     const w = window.innerWidth
@@ -254,8 +276,27 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     state.portrait = range(camera.aspect, 1.25, 0.5)
     camera.fov = 42 + state.portrait * 16
     camera.updateProjectionMatrix()
-    state.spread = 0.36 - state.portrait * 0.2
-    for (const c of cards) c.group.scale.setScalar(0.42 - state.portrait * 0.09)
+  }
+
+  // The walk itself, by scroll position.
+  function along(s, pos, look) {
+    let i = 0
+    while (i < STREET.length - 2 && s > STREET[i + 1].p) i++
+    const [a, b] = [STREET[i], STREET[i + 1]]
+    const t = range(s, a.p, b.p)
+    // Catmull-Rom, so the walk has no corners.
+    const a0 = STREET[Math.max(0, i - 1)]
+    const b1 = STREET[Math.min(STREET.length - 1, i + 2)]
+    const h = b.p - a.p
+    for (const [out, key] of [[pos, 'pos'], [look, 'look']]) {
+      for (const axis of ['x', 'y', 'z']) {
+        const m0 = i === 0 ? 0 : ((b[key][axis] - a0[key][axis]) / (b.p - a0.p)) * h
+        const m1 = i === STREET.length - 2 ? 0 : ((b1[key][axis] - a[key][axis]) / (b1.p - a.p)) * h
+        const t2 = t * t
+        const t3 = t2 * t
+        out[axis] = (2 * t3 - 3 * t2 + 1) * a[key][axis] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * b[key][axis] + (t3 - t2) * m1
+      }
+    }
   }
 
   function place() {
@@ -267,32 +308,19 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       if (state.view === '/contact') look.x += 0.24 * state.portrait
     } else {
       const s = state.scroll
-      let i = 0
-      while (i < STREET.length - 2 && s > STREET[i + 1].p) i++
-      const [a, b] = [STREET[i], STREET[i + 1]]
-      const t = range(s, a.p, b.p)
-      // Catmull-Rom, so the walk has no corners.
-      const a0 = STREET[Math.max(0, i - 1)]
-      const b1 = STREET[Math.min(STREET.length - 1, i + 2)]
-      const h = b.p - a.p
-      for (const [out, key] of [[pos, 'pos'], [look, 'look']]) {
-        for (const axis of ['x', 'y', 'z']) {
-          const m0 = i === 0 ? 0 : ((b[key][axis] - a0[key][axis]) / (b.p - a0.p)) * h
-          const m1 = i === STREET.length - 2 ? 0 : ((b1[key][axis] - a[key][axis]) / (b1.p - a.p)) * h
-          const t2 = t * t
-          const t3 = t2 * t
-          out[axis] = (2 * t3 - 3 * t2 + 1) * a[key][axis] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * b[key][axis] + (t3 - t2) * m1
-        }
-      }
+      along(s, pos, look)
       const far = 1 - ease(range(s, 0, 0.24))
       pos.z += far * state.portrait * 5.5
-      pos.x *= 1 - state.portrait * 0.8
+      // On a phone the walk stays in the middle, except along the shelves.
+      const shelves = range(s, 0.3, WALK.left[0]) * range(s, 0.88, WALK.right[1])
+      pos.x *= 1 - state.portrait * 0.8 * (1 - shelves)
+      // Your eyes go to the photo that is next.
+      look.y += state.gaze
       look.x += far * state.portrait * 2.7
       look.y -= far * state.portrait * 0.6
       // On a phone the synth and the bell do not fit side by side.
       look.x -= state.portrait * 0.75 * range(s, 0.82, 0.88) * range(s, 0.95, 0.89)
     }
-    if (!view) pos.x += Math.sin(range(state.scroll, WALK.firstCard, WALK.lastCard) * Math.PI * 8) * 0.05
     if (state.focus > 0) {
       studio.view(camera, near.pos, near.look)
       pos.lerp(near.pos, state.focus)
@@ -304,6 +332,82 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     camera.lookAt(look)
     camera.quaternion.premultiply(turned.setFromAxisAngle(UP, state.yaw * (1 - state.focus)))
     camera.rotateX(state.pitch * (1 - state.focus))
+    if (roam.w > 0) {
+      camera.position.lerp(roam.pos, roam.w)
+      camera.quaternion.slerp(turned.setFromEuler(tilt.set(roam.pitch, roam.yaw, 0)), roam.w)
+    }
+  }
+
+  // The scroll position that belongs to a spot on the floor, so the page
+  // follows when you walk and scrolling takes over where you are.
+  const trail = Array.from({ length: 401 }, (_, i) => {
+    const spot = { p: i / 400, pos: new THREE.Vector3(), look: new THREE.Vector3() }
+    along(spot.p, spot.pos, spot.look)
+    return spot
+  })
+  const nearestStep = ({ x, z }) => {
+    let best = null
+    for (const { p, pos: q } of trail) {
+      if (z < 0 !== q.z < 0) continue
+      const d = Math.hypot(q.x - x, q.z - z) + Math.abs(p - state.scroll) * 2
+      if (!best || d < best.d) best = { p, d }
+    }
+    return best.p
+  }
+  const onFloor = (x, z) => FLOOR.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)
+  function startRoam() {
+    gsap.killTweensOf(roam)
+    tilt.setFromQuaternion(camera.quaternion)
+    roam.pos.copy(camera.position)
+    // Step back onto the floor if the walk was just outside it.
+    if (!onFloor(roam.pos.x, roam.pos.z)) {
+      const [x0, z0, x1, z1] = FLOOR[roam.pos.z < -1.4 ? 0 : roam.pos.z < 1.25 ? 1 : 2]
+      roam.pos.x = clamp(roam.pos.x, x0, x1)
+      roam.pos.z = clamp(roam.pos.z, z0, z1)
+    }
+    roam.yaw = roam.toYaw = tilt.y
+    roam.pitch = roam.toPitch = tilt.x
+    roam.speed.set(0, 0)
+    roam.synced = state.scroll
+    roam.on = true
+    roam.w = 1
+  }
+  function stopRoam(instant) {
+    roam.keys = [0, 0]
+    if (!roam.w) return
+    roam.on = false
+    state.yaw = state.toYaw = state.pitch = state.toPitch = 0
+    gsap.killTweensOf(roam)
+    gsap.to(roam, { w: 0, duration: instant || calm ? 0 : 1.1, ease: 'power2.inOut' })
+  }
+  function walk(dt) {
+    const [ahead, aside] = roam.keys
+    if ((ahead || aside) && !roam.on && state.view === '/' && !state.touring && state.focus < 0.02) startRoam()
+    if (!roam.on) return
+    const pace = roam.pos.z > 0.5 ? 7 : 4
+    const k = 1 - Math.exp(-dt * 9)
+    const size = pace / (Math.hypot(ahead, aside) || 1)
+    const [sin, cos] = [Math.sin(roam.yaw), Math.cos(roam.yaw)]
+    roam.speed.x += ((aside * cos - ahead * sin) * size - roam.speed.x) * k
+    roam.speed.y += ((-aside * sin - ahead * cos) * size - roam.speed.y) * k
+    // Near the front you drift towards the door, and your eyes come down.
+    if (roam.speed.y * (roam.pos.z > 0 ? -1 : 1) > 0.5 && roam.pos.z < 7 && roam.pos.z > -2.6 && Math.abs(roam.pos.x) < 2.4) roam.speed.x -= roam.pos.x * 28 * dt
+    if (ahead && !state.dragging) roam.toPitch *= Math.exp(-dt * 0.9)
+    // One direction at a time, so you slide along the shelves.
+    const x = roam.pos.x + roam.speed.x * dt
+    if (onFloor(x, roam.pos.z)) roam.pos.x = x
+    const z = roam.pos.z + roam.speed.y * dt
+    if (onFloor(roam.pos.x, z)) roam.pos.z = z
+    roam.pos.y += (1.6 - roam.pos.y) * (1 - Math.exp(-dt * 3))
+    const turn = calm ? 1 : 1 - Math.exp(-dt * (state.dragging ? 16 : 6))
+    roam.yaw += (roam.toYaw - roam.yaw) * turn
+    roam.pitch += (roam.toPitch - roam.pitch) * turn
+    if (!ahead && !aside) return
+    const p = nearestStep(roam.pos)
+    if (Math.abs(p - roam.synced) > 0.002) {
+      roam.synced = p
+      onWalk?.(p)
+    }
   }
 
   const ray = new THREE.Raycaster()
@@ -320,20 +424,20 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
 
   // The photo under the pointer, unless the counter or a wall is in front.
   const pointedCard = () => {
-    const hit = ray.intersectObjects(cards.filter((c) => c.group.visible).map((c) => c.mesh), false)[0]
-    return hit && hit.distance < 3 ? cards.findIndex((c) => c.mesh === hit.object) : -1
+    const hit = ray.intersectObjects(cards.map((c) => c.mesh), false)[0]
+    return hit && hit.distance < 5 && camera.position.z < -0.3 ? cards.findIndex((c) => c.mesh === hit.object) : -1
   }
 
   function update(dt) {
     const k = 1 - Math.exp(-dt * 5)
     state.px += (state.pointer.x - state.px) * k
     state.py += (state.pointer.y - state.py) * k
-    state.speed *= Math.exp(-dt * 6)
     // Looking around: free inside, about half a turn on the street.
     if (pos.z > 0) state.toYaw = clamp(state.toYaw, -1.5, 1.5)
     const glide = calm ? 1 : 1 - Math.exp(-dt * (state.dragging ? 16 : 5))
     state.yaw += (state.toYaw - state.yaw) * glide
     state.pitch += (state.toPitch - state.pitch) * glide
+    walk(dt)
     place()
 
     const view = VIEWS[state.view]
@@ -364,34 +468,40 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       it.rotation.y = u.t * 0.7
     }
 
-    let active = -1
-    let best = 9
+    // The photo you are at: by scroll, or the one you look at when you walk.
     const showCards = !view && state.focus < 0.5
+    let active = -1
+    if (showCards && roam.on) {
+      camera.getWorldDirection(facing)
+      let best = 0.93
+      cards.forEach((c, i) => {
+        to.copy(c.group.position).sub(camera.position)
+        const far = to.length()
+        const straight = to.dot(facing) / far
+        if (camera.position.z < -0.3 && far < 3.2 && straight > best) [best, active] = [straight, i]
+      })
+    } else if (showCards) {
+      for (const [i, [a, b]] of [WALK.left, WALK.right].entries()) {
+        if (state.scroll > a - 0.012 && state.scroll < b + 0.008) active = i * 8 + Math.min(7, Math.floor(range(state.scroll, a, b) * 8))
+      }
+    }
+    // No name tag while you look the other way.
+    if (state.touring || Math.cos(state.yaw) < 0.8) active = -1
     const pointed = showCards && !state.dragging && state.mouse ? pointedCard() : -1
+    const gaze = active >= 0 && !roam.on ? (cards[active].group.position.y - 1.62) * 0.3 : 0
+    state.gaze += (gaze - state.gaze) * (calm ? 1 : 1 - Math.exp(-dt * 4))
     cards.forEach((c, i) => {
-      const ahead = camera.position.z - c.group.position.z
-      c.group.visible = showCards
-      if (!c.group.visible) return
-      // Each photo hangs near the middle, turns to you and swings out of the way.
-      const aside = ease(range(ahead, 0.92, 0.3))
-      const facing = ease(range(ahead, 1.9, 1.05))
-      // Once you are past, it turns around for when you look back.
-      const past = ease(range(ahead, 0.02, -0.5))
-      c.group.position.copy(at(c.side * (state.spread + aside * 0.52 + (1 - facing) * 0.16), c.y, 1.62 + (c.side > 0 ? 0.03 : -0.02)))
-      c.group.rotation.y = -c.side * (0.1 + (1 - facing) * 0.3 + aside * 0.7 * (1 - past) + past * (Math.PI - 0.2))
-      c.group.rotation.x = clamp(state.speed * 0.5, -0.5, 0.5) * (0.7 + (i % 3) * 0.2)
-      c.mesh.material.userData.bend.value = clamp(state.speed * 0.25, -0.18, 0.18)
+      // The one you are at comes forward on its shelf.
+      const quick = calm ? 1 : 1 - Math.exp(-dt * 9)
+      c.t += ((active === i || pointed === i ? 1 : 0) - c.t) * quick
+      c.group.position.x = c.side * (PHOTO.x - 0.16 * c.t)
+      c.frame.material = active === i ? chosen : plain
       const h = c.mesh.material.userData.hover
-      h.value += ((pointed === i ? 1 : 0) - h.value) * (calm ? 1 : 1 - Math.exp(-dt * 9))
-      const d = Math.abs(ahead - 1.05)
-      if (ahead > 0.5 && d < best) [best, active] = [d, i]
+      h.value += ((pointed === i ? 1 : 0) - h.value) * quick
     })
-    if (view || state.scroll < WALK.doorOpen + 0.02 || state.scroll > WALK.lastCard + 0.02) active = -1
     studio.update(dt, state.time)
     // The lamps dance along with the kick.
     if (studio.beat() > 0.01 && !calm) glow.color.copy(LAMP).multiplyScalar(0.35 + power.lamps * (1.5 + studio.beat() * 1.2))
-    // No name tag while you look the other way.
-    if (state.touring || Math.cos(state.yaw) < 0.8) active = -1
     if (active !== state.active) {
       state.active = active
       onActive?.(active)
@@ -464,15 +574,21 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     setView(path) {
       state.view = path === '/' || VIEWS[path] ? path : '/closed'
       state.drawn = false
+      stopRoam(true)
       state.yaw = state.pitch = state.toYaw = state.toPitch = 0
     },
     setScroll(p) {
+      if (roam.on) {
+        // The page follows your feet; only your own scrolling takes over.
+        if (Math.abs(p - roam.synced) > 0.0015) stopRoam()
+        state.scroll = p
+        return
+      }
       // Walking on turns you back to the way ahead.
       if (Math.abs(p - state.scroll) > 0.0004 && !state.dragging) {
         state.toYaw = Math.round(state.toYaw / (Math.PI * 2)) * Math.PI * 2
         state.toPitch = 0
       }
-      state.speed += (p - state.scroll) * 14
       state.scroll = p
     },
     setRunning(on) {
@@ -500,17 +616,27 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
     turn(dx, dy) {
       state.dragging = true
       const reach = camera.fov / 42 / window.innerHeight
+      if (roam.on) {
+        roam.toYaw += dx * reach * 1.3
+        roam.toPitch = clamp(roam.toPitch + dy * reach * 0.8, -0.7, 0.7)
+        return
+      }
       state.toYaw += dx * reach * 1.3
       state.toPitch = clamp(state.toPitch + dy * reach * 0.8, -0.7, 0.7)
     },
     letGo(vx = 0) {
       state.dragging = false
-      state.toYaw += clamp((vx / window.innerHeight) * 9, -0.7, 0.7)
+      ;(roam.on ? roam : state).toYaw += clamp((vx / window.innerHeight) * 9, -0.7, 0.7)
+    },
+    // The keys that are down: forward or back, and right or left.
+    walk(ahead, aside) {
+      roam.keys = [ahead, aside]
     },
     // Walk up to a machine ('synth', 'sequencer', 'drums' or 'all'), or step back.
     play(name) {
       const on = Boolean(name)
       state.touring = on
+      if (on) stopRoam()
       gsap.to(state, { focus: on ? 1 : 0, duration: calm ? 0 : 1.3, ease: 'power3.inOut', overwrite: 'auto' })
       if (on) {
         state.toPitch = 0
