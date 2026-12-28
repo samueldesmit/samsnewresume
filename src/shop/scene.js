@@ -192,6 +192,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
 
   // Photos
   const cardGeometry = new THREE.PlaneGeometry(PHOTO.w, PHOTO.h)
+  const spotGeometry = new THREE.PlaneGeometry(0.84, 0.65)
   const frameGeometry = new THREE.BoxGeometry(PHOTO.w + 0.036, PHOTO.h + 0.034, 0.024)
   // A red frame for the photo you are at, like the button next to its name.
   const [plain, chosen] = ['cream', 'red'].map((name) => createToon(name, shared, null, { uIndoor: { value: 1 } }))
@@ -211,7 +212,13 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     const frame = new THREE.Mesh(frameGeometry, plain)
     group.add(frame, mesh)
     scene.add(group)
-    return { group, mesh, frame, side, t: 0 }
+    // What the pointer feels: the whole spot on the shelf. It never moves, so
+    // a photo that comes forward cannot slip away from under the pointer.
+    const spot = new THREE.Mesh(spotGeometry)
+    spot.position.copy(group.position).setX(side * (PHOTO.x - 0.08))
+    spot.rotation.set(0, group.rotation.y, 0)
+    spot.updateMatrixWorld()
+    return { group, mesh, frame, spot, side, t: 0 }
   })
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 24), createSky(shared))
@@ -247,7 +254,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   const below = new THREE.PerspectiveCamera()
   shared.tMirror.value = puddles.texture
 
-  const state = { view: '/', scroll: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, dragging: false, focus: 0, touring: false, gaze: 0 }
+  const state = { view: '/', scroll: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, dragging: false, focus: 0, touring: false, gaze: 0, mouse: false, onPage: false, onTag: false, pointed: -1, rush: 0 }
   // Walking around with the keys. `w` is how much of the camera it has.
   const roam = { on: false, w: 0, pos: new THREE.Vector3(), yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, keys: [0, 0], speed: new THREE.Vector2(), synced: 0 }
   const pos = new THREE.Vector3()
@@ -260,7 +267,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   const to = new THREE.Vector3()
 
   function resize() {
-    const w = window.innerWidth
+    const w = canvas.clientWidth || window.innerWidth
     const h = canvas.clientHeight || window.innerHeight
     const dpr = Math.min(window.devicePixelRatio || 1, w * h > 2.4e6 ? 1.25 : 1.75) * state.quality
     renderer.setPixelRatio(dpr)
@@ -413,19 +420,23 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   const ray = new THREE.Raycaster()
   const sphere = new THREE.Sphere()
   const mouse = new THREE.Vector2()
+  // From pixels to the picture; a scrollbar is not part of it.
+  const toPicture = (v, x, y) => v.set((x / (canvas.clientWidth || window.innerWidth)) * 2 - 1, 1 - (y / (canvas.clientHeight || window.innerHeight)) * 2)
   const aim = (x, y) => {
-    ray.setFromCamera(mouse.set((x / window.innerWidth) * 2 - 1, 1 - (y / window.innerHeight) * 2), camera)
+    ray.setFromCamera(toPicture(mouse, x, y), camera)
     return ray.ray
   }
   const touched = (group, grow = 1) => {
-    sphere.set(group.position, group.userData.radius * grow)
+    sphere.set(group.userData.home, group.userData.radius * grow)
     return ray.ray.intersectsSphere(sphere)
   }
 
+  const spots = cards.map((c) => c.spot)
   // The photo under the pointer, unless the counter or a wall is in front.
   const pointedCard = () => {
-    const hit = ray.intersectObjects(cards.map((c) => c.mesh), false)[0]
-    return hit && hit.distance < 5 && camera.position.z < -0.3 ? cards.findIndex((c) => c.mesh === hit.object) : -1
+    if (camera.position.z > -0.3) return -1
+    const hit = ray.intersectObjects(spots, false)[0]
+    return hit && hit.distance < 7.5 ? spots.indexOf(hit.object) : -1
   }
 
   function update(dt) {
@@ -449,14 +460,21 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     }
 
     const inside = camera.position.z < 0
+    camera.updateMatrixWorld()
     ray.setFromCamera(state.pointer, camera)
     for (const l of letters) {
       const push = !inside && touched(l, 0.75) ? 1 : 0
       l.userData.push += (push - l.userData.push) * k
       l.position.z = l.userData.home.z - l.userData.push * 0.1
     }
+    // Photos rest while they rush by, and keep still while you reach for the tag.
+    const showCards = !view && state.focus < 0.5
+    state.rush = roam.on && (roam.keys[0] || roam.keys[1]) ? 0.12 : Math.max(0, state.rush - dt)
+    if (!showCards || state.dragging || !state.mouse || state.rush > 0) state.pointed = -1
+    else if (!state.onTag) state.pointed = state.onPage ? pointedCard() : -1
+    const { pointed } = state
     let nearest = null
-    if (!state.dragging && !state.touring) for (const it of items) {
+    if (pointed < 0 && !state.dragging && !state.touring) for (const it of items) {
       if (!touched(it, 0.8)) continue
       const d = it.userData.home.distanceToSquared(camera.position)
       if (d < 36 && (!nearest || d < nearest.d)) nearest = { it, d }
@@ -468,8 +486,8 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
       it.rotation.y = u.t * 0.7
     }
 
-    // The photo you are at: by scroll, or the one you look at when you walk.
-    const showCards = !view && state.focus < 0.5
+    // The photo you are at: the one you point at, or else by scroll, or the one
+    // you look at when you walk.
     let active = -1
     if (showCards && roam.on) {
       camera.getWorldDirection(facing)
@@ -487,13 +505,13 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     }
     // No name tag while you look the other way.
     if (state.touring || Math.cos(state.yaw) < 0.8) active = -1
-    const pointed = showCards && !state.dragging && state.mouse ? pointedCard() : -1
     const gaze = active >= 0 && !roam.on ? (cards[active].group.position.y - 1.62) * 0.3 : 0
     state.gaze += (gaze - state.gaze) * (calm ? 1 : 1 - Math.exp(-dt * 4))
+    if (pointed >= 0) active = pointed
     cards.forEach((c, i) => {
       // The one you are at comes forward on its shelf.
       const quick = calm ? 1 : 1 - Math.exp(-dt * 9)
-      c.t += ((active === i || pointed === i ? 1 : 0) - c.t) * quick
+      c.t += ((active === i ? 1 : 0) - c.t) * quick
       c.group.position.x = c.side * (PHOTO.x - 0.16 * c.t)
       c.frame.material = active === i ? chosen : plain
       const h = c.mesh.material.userData.hover
@@ -556,9 +574,13 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   const onPointer = (e) => {
     state.mouse = e.pointerType !== 'touch'
     if (!state.mouse) return
-    state.pointer.set((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2)
+    toPicture(state.pointer, e.clientX, e.clientY)
+    state.onTag = Boolean(e.target.closest?.('.tag'))
+    state.onPage = Boolean(e.target.closest?.('.walk')) && !e.target.closest('a, button, .panel')
   }
+  const onLeave = () => (state.mouse = false)
   window.addEventListener('pointermove', onPointer, { passive: true })
+  document.documentElement.addEventListener('pointerleave', onLeave)
   window.addEventListener('resize', resize)
   resize()
   update(0)
@@ -589,6 +611,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
         state.toYaw = Math.round(state.toYaw / (Math.PI * 2)) * Math.PI * 2
         state.toPitch = 0
       }
+      if (Math.abs(p - state.scroll) > 0.0006) state.rush = 0.12
       state.scroll = p
     },
     setRunning(on) {
@@ -650,7 +673,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
       move: (x, y) => studio.controls.move(aim(x, y), y),
       where(id) {
         const p = studio.where(id).project(camera)
-        return [((p.x + 1) / 2) * window.innerWidth, ((1 - p.y) / 2) * window.innerHeight]
+        return [((p.x + 1) / 2) * (canvas.clientWidth || window.innerWidth), ((1 - p.y) / 2) * (canvas.clientHeight || window.innerHeight)]
       },
     },
     // What is under a click: 'bell', a machine, the index of a photo, or null.
@@ -665,6 +688,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     destroy() {
       gsap.ticker.remove(frame)
       window.removeEventListener('pointermove', onPointer)
+      document.documentElement.removeEventListener('pointerleave', onLeave)
       window.removeEventListener('resize', resize)
       scene.traverse((o) => {
         o.geometry?.dispose()
