@@ -507,7 +507,7 @@ export async function createShop({ canvas, cases, onProgress, onActive }) {
       state.dragging = false
       state.toYaw += clamp((vx / window.innerHeight) * 9, -0.7, 0.7)
     },
-    // Walk up to a machine ('synth', 'sequencer' or 'drums'), or step back.
+    // Walk up to a machine ('synth', 'sequencer', 'drums' or 'all'), or step back.
     play(name) {
       const on = Boolean(name)
       state.touring = on

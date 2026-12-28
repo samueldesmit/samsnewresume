@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SynthPanel from '../components/SynthPanel'
-import { MACHINES } from '../shop/path'
+import { MACHINES, ROOMY } from '../shop/path'
 import { CASES } from '../content'
 import { useShop } from '../shop/context'
 import { WALK } from '../shop/path'
@@ -38,6 +38,8 @@ export default function Home() {
     ring()
     setTimeout(() => go('/contact'), 420)
   }
+  // Where they fit, you get all three machines at once.
+  const makeMusic = (name) => play(window.matchMedia(ROOMY).matches ? 'all' : name)
   // Leave the synth when the page goes away.
   useEffect(() => () => play(false), [play])
 
@@ -95,7 +97,7 @@ export default function Home() {
     if (event.type !== 'pointerup') return
     const hit = pick(event.clientX, event.clientY)
     if (hit === 'bell') ringBell()
-    else if (MACHINES.includes(hit)) play(hit)
+    else if (MACHINES.includes(hit)) makeMusic(hit)
     else if (CASES[hit]?.url) window.open(CASES[hit].url, '_blank', 'noopener')
   }
   const panel = (name) => `panel panel-${name}${step === name && !playing ? ' is-shown' : ''}`
@@ -120,7 +122,7 @@ export default function Home() {
         <p className="line"><span>Hey, I’m Sam.</span></p>
         <p className="panel-text">Senior Shopify developer and forward deployed engineer at Strix NL.</p>
         <Link className="button" to="/about">More about me</Link>
-        <button type="button" className="button button-lamp" onClick={() => play('synth')}>Play some music</button>
+        <button type="button" className="button button-lamp" onClick={() => makeMusic('synth')}>Play some music</button>
       </div>
 
       <p className={`look${step === 'walk' && !looked && !playing ? ' is-shown' : ''}`}>Drag to look around</p>

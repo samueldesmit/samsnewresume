@@ -24,7 +24,7 @@ export function createStudio(shared, calm) {
   const units = {
     drums: createDrums({ x: -1.855, y, z: -7.28 }, paint, song, deck, calm),
     synth: createSynth({ x: -1.1, y, z: -7.3 }, paint, song, deck, calm),
-    sequencer: createSequencer({ x: -0.428, y, z: -7.34 }, paint, song, deck, calm),
+    sequencer: createSequencer({ x: -0.375, y, z: -7.34 }, paint, song, deck, calm),
   }
   song.melody(song.knobs['seq.tune'])
 
@@ -37,6 +37,7 @@ export function createStudio(shared, calm) {
   }
 
   let open = null
+  let held = null
   let now = null
   let beat = 0
   let heard = null
@@ -49,10 +50,25 @@ export function createStudio(shared, calm) {
   const seen = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
   const glide = { t: 1 }
 
+  // The machines in view: one of them, or all three.
+  const using = () => (open === 'all' ? Object.values(units) : open ? [units[open]] : [])
+  const leave = () => {
+    using().forEach((u) => u.leave())
+    held = null
+  }
+  // The whole row on one screen, for wide windows.
+  const row = { left: -2.15, right: -0.127, y: y + 0.25, z: -7.3, tilt: 0.5, half: 0.29, margin: 0.13, drop: 0.05 }
+  const viewRow = (camera, pos, look) => {
+    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+    const away = Math.max((row.half + row.margin) / half, ((row.right - row.left) / 2 + 0.03) / (half * camera.aspect) + 0.1)
+    look.set((row.left + row.right) / 2, row.y - row.drop, row.z)
+    pos.set(look.x, look.y + Math.sin(row.tilt) * away, look.z + Math.cos(row.tilt) * away)
+  }
+
   const show = (name) => {
     if (open === name) return
     const first = !open
-    if (open) units[open].leave()
+    leave()
     open = name
     from.pos.copy(seen.pos)
     from.look.copy(seen.look)
@@ -60,7 +76,7 @@ export function createStudio(shared, calm) {
     glide.t = first || calm ? 1 : 0
     if (glide.t < 1) gsap.to(glide, { t: 1, duration: 0.95, ease: 'power3.inOut' })
     if (name === 'sequencer') units.synth.ensure()
-    if (name === 'drums') {
+    if (name === 'drums' || name === 'all') {
       deck.drumming = true
       deck.sound?.band()
     }
@@ -71,7 +87,8 @@ export function createStudio(shared, calm) {
     group,
     hit: (ray) => Object.keys(units).find((n) => units[n].hit(ray)) ?? null,
     view(camera, pos, look) {
-      units[open ?? 'synth'].view(camera, pos, look)
+      if (open === 'all') viewRow(camera, pos, look)
+      else units[open ?? 'synth'].view(camera, pos, look)
       if (glide.t < 1) {
         const away = Math.sin(glide.t * Math.PI) * 0.12
         pos.lerpVectors(from.pos, pos, glide.t)
@@ -97,7 +114,7 @@ export function createStudio(shared, calm) {
     },
     stop() {
       if (!open) return
-      units[open].leave()
+      leave()
       open = null
       deck.sound?.stop()
     },
@@ -110,11 +127,11 @@ export function createStudio(shared, calm) {
         return () => listeners.delete(f)
       },
       // The two buttons under each machine.
-      fill() {
+      fill(name = open) {
         deck.sound?.wake()
-        if (open === 'synth') units.synth.fill()
-        if (open === 'sequencer') song.melody()
-        if (open === 'drums') song.nextBeat()
+        if (name === 'synth') units.synth.fill()
+        if (name === 'sequencer') song.melody()
+        if (name === 'drums') song.nextBeat()
       },
       clear() {
         if (open === 'synth') units.synth.clear()
@@ -124,13 +141,18 @@ export function createStudio(shared, calm) {
       down(ray, y) {
         deck.sound?.wake()
         if (!open || glide.t < 0.8) return false
-        if (units[open].down(ray, y)) return true
+        held = using().find((u) => u.down(ray, y)) ?? null
+        if (held) return true
+        if (open === 'all') return false
         const other = Object.keys(units).find((n) => n !== open && units[n].hit(ray))
         if (other) show(other)
         return false
       },
-      move: (ray, y) => open && units[open].move(ray, y),
-      up: () => open && units[open].up(),
+      move: (ray, y) => (held ? held.move(ray, y) : using().map((u) => u.move(ray, y)).find(Boolean)),
+      up() {
+        held?.up()
+        held = null
+      },
       // For the automatic check.
       level: () => (deck.sound ? Math.max(...Array.from(deck.sound.look(), (v) => Math.abs(v - 128))) : 0),
       song,
@@ -144,7 +166,7 @@ export function createStudio(shared, calm) {
       }
       beat *= Math.exp(-dt * 9)
       for (const [name, u] of Object.entries(units)) {
-        u.update(dt, time, now, open === name)
+        u.update(dt, time, now, open === 'all' || open === name)
         if (!calm) u.group.scale.y = 1 + beat * (name === 'drums' ? 0.014 : 0.006)
       }
     },
