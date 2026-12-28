@@ -83,6 +83,8 @@ export function createSound(song) {
 
   const speaker = gain(0.6)
   const master = gain(0)
+  const wall = filter('lowpass', 20000)
+  let far = 0
   const limit = ctx.createDynamicsCompressor()
   limit.threshold.value = -14
   limit.ratio.value = 12
@@ -92,7 +94,7 @@ export function createSound(song) {
   const duck = gain(1)
   const drums = gain(0.8)
   drums.connect(limit)
-  speaker.connect(filter('highpass', 30)).connect(duck).connect(limit).connect(scope).connect(master).connect(ctx.destination)
+  speaker.connect(filter('highpass', 30)).connect(duck).connect(limit).connect(scope).connect(wall).connect(master).connect(ctx.destination)
 
   const outs = { 'seq.note': note, 'seq.gate': gate, 'osc.out': toneOut, 'lfo.out': lfo, 'noise.out': rainOut, 'filter.out': low, 'amp.out': loud, 'env1.out': env1.output, 'env2.out': env2.output, 'echo.out': echoOut }
   const ins = { 'osc.note': noteIn, 'osc.fm': fm, 'filter.in': filterIn, 'filter.mod': mod, 'amp.in': amp, 'amp.level': level, 'env1.gate': env1.input, 'env2.gate': env2.input, 'echo.in': echoIn, 'main.in': speaker }
@@ -241,6 +243,11 @@ export function createSound(song) {
       gate.offset.cancelScheduledValues(ctx.currentTime)
       gate.offset.setValueAtTime(0, ctx.currentTime)
       master.gain.setTargetAtTime(0, ctx.currentTime, 0.08)
+    },
+    outside(v) {
+      if (Math.abs(v - far) < 0.01 && (v || !far)) return
+      far = v
+      set(wall.frequency, between(1 - v, 420, 20000))
     },
     level: (name) => ({ env1, env2 })[name].level(),
     now: () => played.findLast?.((p) => p.at <= ctx.currentTime),

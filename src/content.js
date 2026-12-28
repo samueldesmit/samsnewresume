@@ -15,7 +15,7 @@ import grayLabel from './assets/work/gray-label.webp'
 import spriet from './assets/work/spriet.webp'
 import kassl from './assets/work/kassl-editions.webp'
 
-// The order here is the order in which they hang in the shop.
+// The order here is the order in which you pass them on the shelves.
 export const CASES = [
   { title: 'Marc Inbane', img: marcInbane, url: 'https://www.marcinbane.com/', desc: 'Self-tan and skincare' },
   { title: 'Royal Delft', img: royalDelft, url: 'https://royaldelft.com/', desc: 'Delft Blue since 1653' },

@@ -8,7 +8,7 @@ import { createSound } from './sound'
 import { createSynth } from './synth'
 
 // The three machines on the counter, with one song and one clock.
-export function createStudio(shared, calm) {
+export function createStudio(shared, calm, onMusic) {
   const paint = createPaints(shared)
   const song = createSong()
   const deck = {
@@ -38,6 +38,7 @@ export function createStudio(shared, calm) {
 
   let open = null
   let held = null
+  let music = false
   let now = null
   let beat = 0
   let heard = null
@@ -83,8 +84,25 @@ export function createStudio(shared, calm) {
     tell()
   }
 
+  const setMusic = (on) => {
+    if (on) deck.sound?.start()
+    else deck.sound?.stop()
+    on = on && Boolean(deck.sound)
+    if (on !== music) onMusic?.((music = on))
+  }
+  // Must be called from a click or a key, or the browser keeps it silent.
+  const power = () => {
+    if (deck.sound) return
+    deck.sound = createSound(song)
+    if (!deck.sound) return
+    Object.entries(song.knobs).forEach(([id, value]) => deck.sound.turn(id, value))
+    units.synth.wire()
+    if (deck.drumming) deck.sound.band()
+  }
+
   return {
     group,
+    boxes: () => Object.entries(units).map(([name, u]) => ({ name, box: new THREE.Box3().setFromObject(u.group) })),
     hit: (ray) => Object.keys(units).find((n) => units[n].hit(ray)) ?? null,
     view(camera, pos, look) {
       if (open === 'all') viewRow(camera, pos, look)
@@ -99,25 +117,32 @@ export function createStudio(shared, calm) {
       seen.pos.copy(pos)
       seen.look.copy(look)
     },
-    // Must be called from a click, or the browser keeps it silent.
     start(name) {
-      if (!deck.sound) {
-        deck.sound = createSound(song)
-        if (deck.sound) {
-          Object.entries(song.knobs).forEach(([id, value]) => deck.sound.turn(id, value))
-          units.synth.wire()
-          if (deck.drumming) deck.sound.band()
-        }
-      }
+      power()
       show(name)
-      deck.sound?.start()
+      setMusic(true)
     },
+    // Step back; the music plays on.
     stop() {
       if (!open) return
       leave()
       open = null
-      deck.sound?.stop()
     },
+    // Music without standing at the machines. There is always something to hear.
+    music(on) {
+      if (on) {
+        power()
+        if (!deck.drumming) units.synth.ensure()
+      }
+      setMusic(on)
+    },
+    playing: () => music,
+    // Hush for a moment, without forgetting that there was music.
+    pause(on) {
+      if (music) on ? deck.sound.stop() : deck.sound.start()
+    },
+    // From the street you hear it through the windows.
+    outside: (far) => deck.sound?.outside(far),
     beat: () => beat,
     controls: {
       show,
@@ -159,14 +184,14 @@ export function createStudio(shared, calm) {
     },
     where: (id) => Object.values(units).map((u) => u.where(id)).find(Boolean),
     update(dt, time) {
-      now = open ? deck.sound?.now() ?? null : null
+      now = music ? deck.sound?.now() ?? null : null
       if (now && now.tick !== heard) {
         heard = now.tick
         if (now.kick) beat = 1
       }
       beat *= Math.exp(-dt * 9)
       for (const [name, u] of Object.entries(units)) {
-        u.update(dt, time, now, open === 'all' || open === name)
+        u.update(dt, time, now, music || open === 'all' || open === name)
         if (!calm) u.group.scale.y = 1 + beat * (name === 'drums' ? 0.014 : 0.006)
       }
     },

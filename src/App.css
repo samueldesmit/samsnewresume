@@ -125,7 +125,7 @@ main {
 
 /* ── Home: the walk ── */
 .walk {
-  height: 1150vh;
+  height: 1300vh;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -153,6 +153,11 @@ main {
   transform: translate(-50%, 0);
   clip-path: inset(0 50%);
   transition: clip-path 0.5s var(--out);
+}
+@media (hover: none) {
+  .look-keys {
+    display: none;
+  }
 }
 .look.is-shown {
   clip-path: inset(0);
@@ -324,6 +329,96 @@ main {
   background: var(--lamp);
   color: var(--on-lamp);
   text-underline-offset: 3px;
+}
+
+/* While you hold the slingshot */
+.tag button {
+  border: 0;
+  background: var(--lamp);
+  color: var(--on-lamp);
+  font: inherit;
+  cursor: pointer;
+}
+.aim {
+  position: fixed;
+  z-index: 5;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition: scale 0.2s, background-color 0.2s;
+}
+.aim.is-on {
+  background: var(--lamp);
+  scale: 1.6;
+}
+.look.is-brief {
+  animation: brief 5s both;
+}
+@keyframes brief {
+  0%,
+  100% {
+    clip-path: inset(0 50%);
+  }
+  8%,
+  92% {
+    clip-path: inset(0);
+  }
+}
+
+/* The music plays on while you walk around */
+.music {
+  position: fixed;
+  z-index: 19;
+  top: calc(var(--gutter) + 50px);
+  right: var(--gutter);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  font-size: 16px;
+  cursor: pointer;
+  transition: background-color 0.25s;
+}
+.music:hover {
+  background: #3a3c7c;
+}
+.music-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 13px;
+}
+.music-bars i {
+  width: 3px;
+  height: 30%;
+  background: #f6b63c;
+}
+.music.is-on i {
+  height: 100%;
+  transform-origin: bottom;
+  animation: bars 0.55s ease-in-out infinite alternate;
+}
+.music.is-on i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+.music.is-on i:nth-child(3) {
+  animation-delay: -0.45s;
+}
+@keyframes bars {
+  from {
+    transform: scaleY(0.25);
+  }
 }
 
 /* ── Buttons ── */

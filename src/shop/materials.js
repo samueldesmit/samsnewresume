@@ -117,7 +117,7 @@ export function createToon(name, shared, bake, own = {}, map = null) {
       .replace('#include <common>', 'varying vec3 vWorld;\n#include <common>')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nuniform vec3 uGlow;\nuniform float uId, uGain, uSelf, uIndoor, uLamps, uTime;\n${NOISE}${SKY}${water ? WATER : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nuniform vec3 uGlow, uTint;\nuniform float uId, uGain, uSelf, uIndoor, uLamps, uTime;\n${NOISE}${SKY}${water ? WATER : ''}`)
       .replace('#include <lights_fragment_begin>', 'vec3 kept = diffuseColor.rgb;\nmaterial.diffuseColor = vec3(1.0);\n#include <lights_fragment_begin>')
       .replace('#include <opaque_fragment>', /* glsl */ `
         vec3 p = vWorld;
@@ -135,7 +135,7 @@ export function createToon(name, shared, bake, own = {}, map = null) {
         #ifdef USE_LIGHTMAP
           float lamp = texture2D(lightMap, vLightMapUv).g * uGain * uLamps;
           float steps = smoothstep(0.10, 0.17, lamp) * 0.34 + smoothstep(0.34, 0.42, lamp) * 0.33 + smoothstep(0.85, 0.95, lamp) * 0.33;
-          vec3 room = paint * mix(vec3(0.46, 0.39, 0.64), vec3(1.16, 1.02, 0.76), steps);
+          vec3 room = paint * mix(vec3(0.46, 0.39, 0.64), vec3(1.16, 1.02, 0.76) * uTint, steps);
           room *= mix(vec3(0.72, 0.62, 0.82), vec3(1.0), smoothstep(0.25, 0.6, texture2D(aoMap, vAoMapUv).r));
           shade = mix(shade + paint * steps * vec3(0.55, 0.36, 0.12), room, uIndoor);
         #else
@@ -221,20 +221,18 @@ function setName(name) {
   return texture
 }
 
-// A photo hanging from the ceiling. It bends a little with the walking speed,
-// and shows the name of the shop when you point at it.
+// A photo on a shelf. It shows the name of the shop when you point at it.
 export function createPhoto(texture, name) {
-  const material = new MeshBasicMaterial({ map: texture, side: DoubleSide, fog: false })
-  const bend = { value: 0 }
+  const material = new MeshBasicMaterial({ map: texture, fog: false })
   const hover = { value: 0 }
   const label = { value: setName(name) }
-  Object.assign(material.userData, { bend, hover, label })
+  Object.assign(material.userData, { hover, label })
   material.customProgramCacheKey = () => 'shop-photo'
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uBend: bend, uHover: hover, tName: label })
-    shader.vertexShader = `uniform float uBend;\nvarying vec2 vCard;\n${shader.vertexShader}`.replace(
+    Object.assign(shader.uniforms, { uHover: hover, tName: label })
+    shader.vertexShader = `varying vec2 vCard;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\nvCard = uv;\ntransformed.z += sin(uv.y * 3.14159) * uBend + cos((uv.x - 0.5) * 3.14159) * uBend * 0.5;',
+      '#include <begin_vertex>\nvCard = uv;',
     )
     shader.fragmentShader = `uniform float uHover;\nuniform sampler2D tName;\nvarying vec2 vCard;\n${shader.fragmentShader}`.replace('#include <map_fragment>', /* glsl */ `
       #include <map_fragment>
