@@ -8,7 +8,10 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { FilmShader } from './film'
 import { createGlass, createGlow, createPhoto, createSky, createToon } from './materials'
+import { ding, noise } from './ding'
+import { createPartyButton } from './party'
 import { WALK } from './path'
+import { createSlingshot, cutLoose } from './slingshot'
 import { createStudio } from './studio'
 
 // Model coordinates are Blender's: x to the right, y into the shop, z up.
@@ -55,7 +58,7 @@ const VIEWS = {
   '/closed': { pos: at(0.35, -2.3, 1.75), look: at(0, 0, 1.75), closed: true },
 }
 
-export async function createShop({ canvas, cases, onProgress, onActive, onWalk }) {
+export async function createShop({ canvas, cases, onProgress, onActive, onWalk, onMusic }) {
   const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
@@ -97,7 +100,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   painted.wrapS = THREE.MirroredRepeatWrapping
   painted.generateMipmaps = false
   painted.minFilter = THREE.LinearFilter
-  const shared = { tSky: { value: painted }, tMirror: { value: null }, uSize: { value: [1, 1] }, uTime: { value: 0 }, uLamps: { value: 0 } }
+  const shared = { tSky: { value: painted }, tMirror: { value: null }, uSize: { value: [1, 1] }, uTime: { value: 0 }, uLamps: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } }
   const glow = createGlow(LAMP.clone())
   const lit = createGlow(new THREE.Color('#ffd27a'))
   const glass = createGlass()
@@ -147,7 +150,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   across(-10.1, 27.3)
 
   // The synth, the sequencer and the drum computer on the counter
-  const studio = createStudio(shared, calm)
+  const studio = createStudio(shared, calm, onMusic)
   scene.add(studio.group)
 
   // Moving parts get a pivot of their own.
@@ -218,7 +221,81 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     spot.position.copy(group.position).setX(side * (PHOTO.x - 0.08))
     spot.rotation.set(0, group.rotation.y, 0)
     spot.updateMatrixWorld()
-    return { group, mesh, frame, spot, side, t: 0 }
+    return { group, mesh, frame, spot, side, t: 0, knock: 0 }
+  })
+
+  const button = createPartyButton(shared)
+  scene.add(button.group)
+  // Coloured lamps on the beat, until you press it again.
+  const party = () => {
+    button.press()
+    noise('thud')
+    state.party = !state.party
+    if (state.party) return studio.music(true)
+    shared.uTint.value.setRGB(1, 1, 1)
+    setPower()
+  }
+
+  // The clock tells the real time.
+  const loose = cutLoose(named(/^inside/)[0], scene)
+  const iron = createToon('iron', shared, null, { uIndoor: { value: 1 } })
+  const [hours, minutes] = [[0.2, 0.026], [0.3, 0.017]].map(([long, wide], i) => {
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(wide, long, 0.012).translate(0, long / 2 - 0.03, 0), iron)
+    hand.position.copy(at(0, 9.485 - i * 0.014, 2.5))
+    scene.add(hand)
+    return hand
+  })
+  const setClock = () => {
+    const now = new Date()
+    const m = now.getMinutes() + now.getSeconds() / 60
+    minutes.rotation.z = (-m / 60) * Math.PI * 2
+    hours.rotation.z = (-((now.getHours() % 12) + m / 60) / 12) * Math.PI * 2
+  }
+
+  // Things that answer when a marble hits them.
+  const around = (p, w, h = w, d = w) => new THREE.Box3().setFromCenterAndSize(p, new THREE.Vector3(w, h, d))
+  const zones = [
+    ...[[-1.5, 6.7], [0, 6.7], [1.5, 6.7], [0, 2.2], [0, 4.4]].map(([x, y]) => ({ name: 'lamp', box: around(at(x, y, 2.45), 0.56, 0.34) })),
+    ...cards.map((c, i) => ({ name: `card:${i}`, box: new THREE.Box3().setFromObject(c.group).expandByScalar(0.02) })),
+    ...letters.map((l, i) => ({ name: `letter:${i}`, box: new THREE.Box3().setFromObject(l).expandByScalar(0.03) })),
+    ...studio.boxes().map(({ name, box }) => ({ name, box })),
+    { name: 'party', box: button.box },
+    { name: 'bell', box: new THREE.Box3().setFromObject(bell).expandByScalar(0.03) },
+  ]
+  const sling = createSlingshot({
+    scene, camera, shared, calm, zones,
+    targets: [...items, ...loose],
+    onChange: () => (renderer.shadowMap.needsUpdate = true),
+    onHit(name) {
+      const [what, i] = name.split(':')
+      if (what === 'bell') {
+        ding()
+        ring()
+        sling.tidy()
+      } else if (what === 'party') party()
+      else if (what === 'lamp') {
+        // Out go the lights, and on again with the next one.
+        state.dark = !state.dark
+        noise('break')
+        gsap.killTweensOf(power)
+        gsap.to(power, { lamps: state.dark ? 0 : 1, duration: 0.12, onUpdate: setPower, onComplete: setPower })
+      } else if (what === 'card') {
+        noise('thud')
+        gsap.killTweensOf(cards[i], 'knock')
+        gsap.timeline().to(cards[i], { knock: 1, duration: 0.09 }).to(cards[i], { knock: 0, duration: 1.1, ease: 'elastic.out(1, 0.35)' })
+      } else if (what === 'letter') {
+        noise('tick')
+        const m = letters[i].userData.lamp
+        letters[i].userData.push = 2.4
+        gsap.killTweensOf(m)
+        gsap.timeline().to(m, { value: 0.1, duration: 0.05 }).to(m, { value: 0.7, duration: 0.08 }).to(m, { value: 0.1, duration: 0.3 }).to(m, { value: 1, duration: 0.2 })
+      } else {
+        // A machine: music, or something new when it was playing already.
+        noise('thud')
+        if (studio.playing()) studio.controls.fill(name)
+        else studio.music(true)
+      }
+    },
   })
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 24), createSky(shared))
@@ -236,6 +313,11 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   scene.add(sun, sun.target)
 
   const power = { lamps: 0 }
+  const ring = () => {
+    gsap.timeline()
+      .to(bell.scale, { y: 0.9, duration: 0.07, ease: 'power2.out' })
+      .to(bell.scale, { y: 1, duration: 0.3, ease: 'power2.out' })
+  }
   const setPower = () => {
     shared.uLamps.value = power.lamps
     glow.color.copy(LAMP).multiplyScalar(0.35 + power.lamps * 1.5)
@@ -254,7 +336,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   const below = new THREE.PerspectiveCamera()
   shared.tMirror.value = puddles.texture
 
-  const state = { view: '/', scroll: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, dragging: false, focus: 0, touring: false, gaze: 0, mouse: false, onPage: false, onTag: false, pointed: -1, rush: 0 }
+  const state = { view: '/', scroll: 0, pointer: new THREE.Vector2(), px: 0, py: 0, drawn: false, active: -1, portrait: 0, quality: 1, slow: 0, time: 0, yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, dragging: false, focus: 0, touring: false, gaze: 0, mouse: false, onPage: false, onTag: false, pointed: -1, rush: 0, locked: false, dark: false, party: false, tick: 0 }
   // Walking around with the keys. `w` is how much of the camera it has.
   const roam = { on: false, w: 0, pos: new THREE.Vector3(), yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, keys: [0, 0], speed: new THREE.Vector2(), synced: 0 }
   const pos = new THREE.Vector3()
@@ -399,7 +481,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     roam.speed.y += ((-aside * sin - ahead * cos) * size - roam.speed.y) * k
     // Near the front you drift towards the door, and your eyes come down.
     if (roam.speed.y * (roam.pos.z > 0 ? -1 : 1) > 0.5 && roam.pos.z < 7 && roam.pos.z > -2.6 && Math.abs(roam.pos.x) < 2.4) roam.speed.x -= roam.pos.x * 28 * dt
-    if (ahead && !state.dragging) roam.toPitch *= Math.exp(-dt * 0.9)
+    if (ahead && !state.dragging && !state.locked) roam.toPitch *= Math.exp(-dt * 0.9)
     // One direction at a time, so you slide along the shelves.
     const x = roam.pos.x + roam.speed.x * dt
     if (onFloor(x, roam.pos.z)) roam.pos.x = x
@@ -423,7 +505,8 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   // From pixels to the picture; a scrollbar is not part of it.
   const toPicture = (v, x, y) => v.set((x / (canvas.clientWidth || window.innerWidth)) * 2 - 1, 1 - (y / (canvas.clientHeight || window.innerHeight)) * 2)
   const aim = (x, y) => {
-    ray.setFromCamera(toPicture(mouse, x, y), camera)
+    // Without a place it is the middle: that is where you look with a locked mouse.
+    ray.setFromCamera(x == null ? mouse.set(0, 0) : toPicture(mouse, x, y), camera)
     return ray.ray
   }
   const touched = (group, grow = 1) => {
@@ -470,17 +553,18 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     // Photos rest while they rush by, and keep still while you reach for the tag.
     const showCards = !view && state.focus < 0.5
     state.rush = roam.on && (roam.keys[0] || roam.keys[1]) ? 0.12 : Math.max(0, state.rush - dt)
-    if (!showCards || state.dragging || !state.mouse || state.rush > 0) state.pointed = -1
+    if (!showCards || state.dragging || !state.mouse || sling.isArmed() || (state.rush > 0 && !state.locked)) state.pointed = -1
     else if (!state.onTag) state.pointed = state.onPage ? pointedCard() : -1
     const { pointed } = state
     let nearest = null
-    if (pointed < 0 && !state.dragging && !state.touring) for (const it of items) {
+    if (pointed < 0 && !sling.isArmed() && !state.dragging && !state.touring) for (const it of items) {
       if (!touched(it, 0.8)) continue
       const d = it.userData.home.distanceToSquared(camera.position)
       if (d < 36 && (!nearest || d < nearest.d)) nearest = { it, d }
     }
     for (const it of items) {
       const u = it.userData
+      if (u.gone) continue
       u.t += ((nearest?.it === it ? 1 : 0) - u.t) * k
       it.position.copy(u.home).addScaledVector(u.out, u.t)
       it.rotation.y = u.t * 0.7
@@ -514,12 +598,27 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
       c.t += ((active === i ? 1 : 0) - c.t) * quick
       c.group.position.x = c.side * (PHOTO.x - 0.16 * c.t)
       c.frame.material = active === i ? chosen : plain
+      c.group.rotation.x = -0.05 - c.knock * 0.4
       const h = c.mesh.material.userData.hover
-      h.value += ((pointed === i ? 1 : 0) - h.value) * quick
+      // The photo stays clear when you aim with your eyes.
+      h.value += ((pointed === i && !state.locked ? 1 : 0) - h.value) * quick
     })
     studio.update(dt, state.time)
+    studio.outside(view ? 0 : range(camera.position.z, -0.6, 1.6))
+    sling.update(dt, state.pointer)
+    if ((state.tick -= dt) < 0) {
+      state.tick = 1
+      setClock()
+    }
     // The lamps dance along with the kick.
     if (studio.beat() > 0.01 && !calm) glow.color.copy(LAMP).multiplyScalar(0.35 + power.lamps * (1.5 + studio.beat() * 1.2))
+    // The party: coloured lamps, and the room on the beat.
+    if (state.party) {
+      const hue = (state.time * 0.11) % 1
+      shared.uTint.value.setHSL(hue, 1, 0.68)
+      if (!calm) shared.uLamps.value = power.lamps * (0.7 + 0.5 * studio.beat())
+      glow.color.setHSL(hue, 1, 0.6).multiplyScalar(0.5 + power.lamps * (1 + studio.beat()))
+    }
     if (active !== state.active) {
       state.active = active
       onActive?.(active)
@@ -574,6 +673,12 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
   const onPointer = (e) => {
     state.mouse = e.pointerType !== 'touch'
     if (!state.mouse) return
+    if (state.locked) {
+      state.pointer.set(0, 0)
+      state.onPage = true
+      state.onTag = false
+      return
+    }
     toPicture(state.pointer, e.clientX, e.clientY)
     state.onTag = Boolean(e.target.closest?.('.tag'))
     state.onPage = Boolean(e.target.closest?.('.walk')) && !e.target.closest('a, button, .panel')
@@ -597,6 +702,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
       state.view = path === '/' || VIEWS[path] ? path : '/closed'
       state.drawn = false
       stopRoam(true)
+      sling.arm(false)
       state.yaw = state.pitch = state.toYaw = state.toPitch = 0
     },
     setScroll(p) {
@@ -630,11 +736,35 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
         tl.to(m, { value: 0.8, duration: 0.05 }).to(m, { value: 0.15, duration: 0.07 }).to(m, { value: 1, duration: 0.25 })
       })
     },
-    ring() {
-      gsap.timeline()
-        .to(bell.scale, { y: 0.9, duration: 0.07, ease: 'power2.out' })
-        .to(bell.scale, { y: 1, duration: 0.3, ease: 'power2.out' })
+    ring,
+    // Look with the mouse itself, like in a game. Straight away, no easing.
+    lock(on) {
+      state.locked = on
+      if (!on) return
+      state.mouse = true
+      state.onPage = true
+      state.pointer.set(0, 0)
     },
+    look(dx, dy) {
+      if (!roam.on) {
+        if (state.view !== '/' || state.touring || state.focus > 0.02) return
+        startRoam()
+      }
+      const [x, y] = [dx, dy].map((d) => clamp(d, -160, 160) * 0.0021)
+      roam.yaw = roam.toYaw = roam.yaw - x
+      roam.pitch = roam.toPitch = clamp(roam.pitch - y, -1.2, 1.2)
+    },
+    // The slingshot: take it or put it back, pull it, and shoot at a place on
+    // the screen (or straight ahead).
+    sling: {
+      listen: sling.listen,
+      arm: sling.arm,
+      pull: sling.pull,
+      fire: (x, y) => sling.fire(aim(x, y)),
+    },
+    music: studio.music,
+    pause: studio.pause,
+    party,
     // Drag to look around, in pixels.
     turn(dx, dy) {
       state.dragging = true
@@ -659,7 +789,10 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     play(name) {
       const on = Boolean(name)
       state.touring = on
-      if (on) stopRoam()
+      if (on) {
+        stopRoam()
+        sling.arm(false)
+      }
       gsap.to(state, { focus: on ? 1 : 0, duration: calm ? 0 : 1.3, ease: 'power3.inOut', overwrite: 'auto' })
       if (on) {
         state.toPitch = 0
@@ -680,6 +813,8 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
     pick(clientX, clientY) {
       aim(clientX, clientY)
       if (camera.position.distanceTo(bell.position) < 2.4 && touched(bell)) return 'bell'
+      if (sling.hit(ray.ray)) return 'slingshot'
+      if (camera.position.distanceTo(button.group.position) < 4.5 && ray.ray.intersectsBox(button.box)) return 'party'
       const card = pointedCard()
       if (card >= 0) return card
       return camera.position.z < -3.2 ? studio.hit(ray.ray) : null
@@ -695,6 +830,7 @@ export async function createShop({ canvas, cases, onProgress, onActive, onWalk }
         o.material?.dispose?.()
       })
       studio.destroy()
+      button.destroy()
       cards.forEach((c) => c.mesh.material.userData.label.value.dispose())
       photos.forEach((t) => t.dispose())
       composer.dispose()

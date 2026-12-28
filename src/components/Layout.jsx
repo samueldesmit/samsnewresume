@@ -26,6 +26,8 @@ export default function Layout() {
   const busy = useRef(true)
   const [active, setActive] = useState(-1)
   const [playing, setPlaying] = useState(false)
+  // '' until you have made some, then 'on' or 'off'.
+  const [music, setMusicState] = useState('')
   const [failed, setFailed] = useState(false)
 
   // Smooth scrolling
@@ -59,7 +61,7 @@ export default function Layout() {
     const load = start.startsWith('/prive')
       ? Promise.resolve(null)
       : import('../shop/scene')
-          .then(({ createShop }) => createShop({ canvas: canvas.current, cases: CASES, onProgress: (v) => !cancelled && count(v), onActive: setActive, onWalk: follow }))
+          .then(({ createShop }) => createShop({ canvas: canvas.current, cases: CASES, onProgress: (v) => !cancelled && count(v), onActive: setActive, onWalk: follow, onMusic: (on) => setMusicState(on ? 'on' : 'off') }))
           .then((instance) => {
             if (cancelled) return instance.destroy()
             shop.current = instance
@@ -154,13 +156,24 @@ export default function Layout() {
   const play = useCallback((name) => {
     const on = Boolean(name)
     if (on && !shop.current) return
+    if (on) document.exitPointerLock?.()
     shop.current?.play(name)
     setPlaying(on)
     document.documentElement.classList.toggle('is-playing', on)
     if (on) lenis.current?.stop()
     else lenis.current?.start()
   }, [])
-  const value = useMemo(() => ({ active, go, ring, pick, shop, playing, play }), [active, go, ring, pick, playing, play])
+  const setMusic = useCallback((on) => shop.current?.music(on), [])
+  // The music waits while you are in another tab, and stops on private pages.
+  useEffect(() => {
+    const onHide = () => shop.current?.pause(document.hidden)
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [])
+  useEffect(() => {
+    if (isPrivate) shop.current?.music(false)
+  }, [isPrivate])
+  const value = useMemo(() => ({ active, go, ring, pick, shop, playing, play, music, setMusic }), [active, go, ring, pick, playing, play, music, setMusic])
 
   const place = path === '/' ? 'home' : path === '/contact' ? 'contact' : 'page'
 
@@ -172,6 +185,12 @@ export default function Layout() {
           <canvas ref={canvas} />
         </div>
         <Nav />
+        {music && !playing && !isPrivate && (
+          <button type="button" className={`music${music === 'on' ? ' is-on' : ''}`} onClick={() => setMusic(music !== 'on')}>
+            <span className="music-bars" aria-hidden="true"><i /><i /><i /></span>
+            {music === 'on' ? 'Stop the music' : 'Play the music'}
+          </button>
+        )}
         <main id="content">
           <Outlet />
         </main>

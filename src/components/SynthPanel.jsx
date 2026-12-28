@@ -25,14 +25,9 @@ export default function SynthPanel() {
     const synth = shop.current?.synth
     if (!synth) return
     const stop = synth.listen((state) => state.device && setState(state))
-    const onHide = () => document.hidden && play(false)
-    document.addEventListener('visibilitychange', onHide)
     back.current?.focus({ preventScroll: true })
-    return () => {
-      stop()
-      document.removeEventListener('visibilitychange', onHide)
-    }
-  }, [shop, play])
+    return stop
+  }, [shop])
 
   // A window that gets too small goes back to one machine at a time.
   useEffect(() => {
